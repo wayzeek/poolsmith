@@ -1,0 +1,112 @@
+# Poolsmith: design
+
+Poolsmith lets anyone forge an LP strategy, publish it, and earn royalties when the people who deposit into it beat simply holding. A forged strategy's rules never change and nobody operates it. All strategies live as positions in one shared Uniswap v4 pool whose hook makes that pool Poolsmith's alone and prices every swap with Uniswap Labs' VolatilePair fee engine. A smith with a new idea forges a new version; depositors choose whether to move.
+
+Tagline: "Forge an LP strategy once. It runs itself, nobody can change it, and you earn only when it beats holding."
+
+Theme: UHI11 "Active Management & Curation": strategies LPs opt into, oracle-triggered rebalancing, and performance fees with strategy migration.
+
+## The problem
+
+Managed LP vaults ask depositors to trust a manager's judgement week to week. Managers can change strategy, cherry-pick backtests and take risks depositors never agreed to; the Stream Finance collapse (Nov 2025, about $93M) came from one external manager's discretion. Doing it yourself mostly loses: in the Topaz Blue/Bancor 2021 study of 17 Uniswap v3 pools, 49.5% of LPs did worse than holding, with about $199M of fees against $260M of impermanent loss, and Drossos et al. found ETH/USDC-type pools averaged -0.61% against holding over 700 days. Since v4 protocol fees went live on 27 Jul 2026, LP margins are thinner still.
+
+Poolsmith removes discretion instead of insuring against it. What a depositor reads is what runs, and results are public from the first block.
+
+## Who it helps
+
+Depositors get managed LP exposure with rules they can read and nobody can change, and pay a royalty only on gains over holding. Smiths build a public record and earn without running a fund or taking custody. Token teams, later, can launch their main pool on Poolsmith and let smiths compete to manage its liquidity.
+
+## How it works for people
+
+A smith opens the forge and sets the template's sliders: range width, re-centre trigger (how far the oracle price may drift from the range centre), cooldown, maximum rebalances in any 24 hours, floor size (the share kept as full-range liquidity), keeper budget (the share of fees set aside to pay for rebalances), and royalty rate. They seed a first deposit and forge. The strategy gets a hallmark, a hash of its full configuration, which records when that exact configuration was first registered and labels later identical copies. The strategy page shows the smith's own deposit and how concentrated the strategy's funding is.
+
+A depositor reads the rules in plain English, sees the strategy's net result against holding since launch, and deposits ETH and USDC. They can withdraw in any block after the one they deposited in. On each withdrawal, if they are ahead of simply holding what they deposited, counting earlier withdrawals, the smith earns the royalty rate of that gain; otherwise the smith gets nothing.
+
+A smith who wants different rules reforges: a new strategy with a new hallmark, linked to its parent, with an empty record. The old one keeps running. Moving is a withdrawal (royalty settled) followed by a deposit. A smith can also retire a strategy, a one-way switch that closes it to new deposits; withdrawals stay open forever.
+
+## Architecture
+
+Two contracts, split the way Bunni v2 splits its hub and hook (credited). The vault deploys the hook and initialises the pool in one transaction, at the oracle price.
+
+### PoolsmithHook
+
+One non-upgradeable hook on one ETH/USDC dynamic-fee pool, at an address mined with Uniswap's HookMiner (v4-hooks-public). No admin, no setters; every setting is fixed in the constructor.
+
+- `beforeInitialize`: accepts only the one fixed PoolKey (native ETH and USDC, dynamic-fee flag, tick spacing 2), only from the vault, and only at a price inside the oracle band below. `PoolManager.initialize` is public and passes the caller to the hook, so without this anyone could initialise the pool first at a bad price.
+- `beforeAddLiquidity` and `beforeRemoveLiquidity`: revert unless the `sender` argument (the account that called the PoolManager) is the vault, so outside LPs cannot add liquidity directly.
+- `beforeDonate`: always reverts, so nobody can inflate a strategy's fees by donating.
+- `beforeSwap`: runs Uniswap's VolatilePair fee engine, the complete per-block state machine and not only the maths (`VolatileFeeCalculation`, `RelativeMoveLibrary` and the block-state handling, MIT, audited by OpenZeppelin in October 2026, credited). The fee is set per direction from the pool price, the block and the swap direction: a resting spread, a skew toward the side the price moved to, a one-block surcharge on backruns, and an in-block term that grows with displacement. It adds about 28k gas per swap.
+
+### Fee engine settings
+
+Uniswap runs the same rates on Ethereum (12 s blocks) and Robinhood Chain (about 0.1 s blocks) and scales caps and thresholds with block time, multiplicatively. Unichain's 1 s blocks sit between, so each cap and threshold is interpolated on a log scale, R × (E/R)^α with α = ln(10)/ln(120) ≈ 0.481:
+
+`[restingSpread 390, backrunCapture 500000, midFadeRate 4000000, maxMidFade 97, skewRate 1000000, maxSkewStep 105, maxSkew 347, backrunThreshold 217, restoreFraction 1000000, restoreThreshold 217]` (millionths)
+
+These pass the engine's own validators (`maxSkew` between half and all of the spread, `maxSkewStep ≤ 2·maxSkew − spread`). The backrun surcharge window is 1 block: Uniswap's Robinhood window of 2 blocks is about 0.2 s, and the smallest window Unichain can express is one 1 s block. These are a principled starting point, not a proven calibration; the demo tests them against a replayed week, and the engine's documented accepted behaviours (waiting past the window, tiny intervening trades) apply.
+
+Tick spacing is 2, a design choice following Uniswap's own pattern rather than a derived invariant: its VolatilePair pools use 4 on Ethereum and 1 on Robinhood Chain, and on both one tick step is about half the resting spread; half of 390 millionths is about 2 ticks. The resulting 0.02% placement grid is far finer than strategy widths of several percent. The value is confirmed by a gas benchmark with many distinct strategy edges before deployment, since the pool's tick spacing can never change.
+
+### PoolsmithVault
+
+Owns every position in the pool and keeps each strategy's books.
+
+**Positions.** Each strategy has up to three positions, told apart by salt (`keccak256(strategyId, kind)`): a full-range floor, a base range and a limit range. v4 tracks fees per position, so each strategy's earnings are separate by construction. ERC-6909 claims are per currency, so the vault keeps an internal ledger per strategy, plus the smiths' accrued royalties and keeper rewards, and reconciles every currency against its actual backing.
+
+**Floor.** Every strategy keeps a full-range position with positive liquidity at all times; its size is a smith setting, shown on the strategy page. While any strategy exists, the pool has no empty price ranges, which removes the literal empty-tick weakness noted in the VolatilePair audit and prevents empty-position reverts. It does not make price manipulation expensive (a thin floor is cheap to move); that protection comes from the fee engine and the oracle guard, and its cost is measured in testing rather than claimed. The floor's inventory and its results count in the strategy's returns and royalties.
+
+**Rebalancing: `poke(strategyId)`.** Permissionless. It rebalances when the strategy's range centre is further from the oracle price than its trigger, its cooldown has passed, its rolling 24-hour limit allows it, the oracle is fresh, and the pool price sits inside the no-arbitrage band the current fees allow: with oracle price Q and the current directional fees, `(1 − f_buy)·Q ≤ P ≤ Q / (1 − f_sell)`. Inside that band the gap is ordinary arbitrage friction; outside it, something is off, so the poke refuses. A rebalance never swaps. Following Charm Alpha Vaults (credited), it removes the base and limit positions (principal plus fees arrive in one delta), adds the new base position with as much of both tokens as fits, places the leftover single token in a limit position bounded against the oracle price, and settles per currency so that removal credits plus claims burned equal addition debits plus claims minted. The floor never moves. The caller is repaid the cost of a canonical poke: its metered gas plus a fixed overhead measured in tests, at the block's base fee, plus the L1 data fee the OP-stack gas price oracle quotes for the fixed canonical `poke` calldata (so padding a transaction earns nothing). Rewards come from a keeper budget: each time fees are collected, a fraction β of them (a smith setting, shown on the page, always below 1 so depositors always keep part of every fee) is credited to the budget, and a reward is paid only when the range actually changes and only up to what the budget holds. Principal is never touched. Base-fee reimbursement leaves no margin for an independent keeper, so v1 relies on Poolsmith's own keeper; covering priority fees and a bounded bounty for third-party keepers is roadmap.
+
+**Oracle.** The reference price is ETH/USD divided by USDC/USD (both Chainlink feeds exist on Unichain Sepolia), normalised for decimals. A reading must be positive and no older than the feed's heartbeat (86,400 s for both). `poke` refuses on a stale reading. The royalty uses the last valid reference price when the current one is stale, so exits never wait on the oracle; during an outage the royalty is priced at that last valid price. That fallback lasts at most one further heartbeat; beyond it no royalty is charged on the withdrawal, which a depositor could exploit only during a Chainlink outage of more than two days. Both rules are disclosed on the strategy page.
+
+**Deposits and withdrawals.** Before any deposit or withdrawal the vault collects the strategy's outstanding fees into its ledger (a zero-liquidity modification on each non-empty position; empty positions are skipped, since v4 reverts on them), so newcomers cannot buy earlier earnings. Deposits scale all of a strategy's positions proportionally and mint shares by liquidity fraction; the oracle plays no part in minting. A deposit can be withdrawn in any later block, which stops anyone wrapping a deposit and withdrawal around a single swap through the vault. Withdrawing q shares pays q / totalSupply of each of the strategy's assets in kind, with no oracle check. Each strategy's seed mints at least 10⁹ locked shares, so rounding on any deposit stays below one-billionth of its value; zero-share deposits revert, and deposits and withdrawals take user minimums. Shares round in the vault's favour. Bunni v2 lost about $8.4M in September 2025 to a withdraw rounding error compounded over 44 small withdrawals, so dust and extreme-imbalance states are fuzzed. Shares are non-transferable in v1.
+
+**Royalty.** Each depositor has a basis (b0 ETH, b1 USDC, the amounts actually accepted, accumulated over deposits), a running realised result R in USDC, and a charged base C starting at 0, all kept after a full exit. On withdrawing q of their s shares, at reference price P:
+
+- the basis slice is g = q / s of (b0, b1), and its value if held is H = g·b0·P + g·b1;
+- the payout (p0, p1) has value A = p0·P + p1;
+- R increases by A − H;
+- the royalty is rate × max(0, R − C), taken pro rata from the payout and credited to the smith in the vault, which the smith withdraws separately; then C becomes max(C, R);
+- the basis is reduced by g; the final exit consumes all remaining basis.
+
+The rate is any value from 0 to 100% that the smith sets at forge; it can never change. C is a per-depositor high-water mark on realised results: a depositor who lost and later recovered pays nothing until they are above their lifetime break-even, and never pays twice on the same gain. A royalty already paid is not refunded if later withdrawals lose money. The basis rounds in the depositor's favour (rounding it down would invent gains), and fractional royalty carries forward rather than being rounded away. Royalties accrue in the vault and the smith pulls them, so a smith who cannot receive tokens can never block a withdrawal.
+
+**Hallmarks.** `hallmark = keccak256(full configuration including royalty)`. The first registration is labelled as first registered (a pending forge can be copied from the mempool, so it is not proof of authorship); later identical ones are labelled as copies. Copying is treated as competition: a copy starts with an empty record.
+
+**Records.** Every deposit, withdrawal, rebalance and fee change emits an event, and the strategy page computes net result versus holding from them. Records are disclosures, not endorsements: a smith who supplies most of a strategy's liquidity can wash-trade fees back to themselves cheaply, so the page shows funding concentration and v1 has no public ranking.
+
+## Demo strategies
+
+Smith settings are choices, not protocol values. The two demo strategies tie theirs to ETH's own volatility, measured from Chainlink history during the build (about 3.5% a day as a placeholder):
+
+- **Active ETH**: range ±1 day of volatility, re-centre when the price moves half the width from the centre, cooldown of one Chainlink update, 24-hour limit set from the expected number of such moves per day, floor 10%, royalty 20%.
+- **Steady ETH**: range ±1 week of volatility (daily × √7), the same trigger, cooldown and limit rules, floor 25%, royalty 10%.
+
+Each strategy's keeper budget is set to the share of fees its expected rebalances cost in the replayed week. The floor and royalty values only make the two strategies differ for the demo.
+
+## Open problems
+
+- **Cold start and routing.** The pool starts empty and must win flow from the large ETH/USDC pools. Uniswap's router routes no hooks on Unichain Sepolia, and on mainnet a hook with swap callbacks or dynamic fees needs Uniswap Labs' allowlist review (verified source, not upgradeable, not extractive), which this hook is built to meet. Go-to-market: start with new tokens that have no dominant pool, then seek allowlisting. Aggregator hooks pull outside liquidity into v4 and do not help here.
+- **ETH/USDC is a hard pair for LPs.** Most strategies may trail holding; the fee engine reduces arbitrage leakage but does not remove it. The demo shows one strategy beating holding and one trailing.
+- **Oracle lag.** Chainlink updates on a 0.5% move or daily, so in fast markets the guard can refuse rebalances exactly when they are needed.
+- **Slow JIT.** No finite lock makes it impossible to park liquidity before a predictable trade; the one-block lock only removes the single-swap version.
+- **Immutable means bugs are immutable.** No pause and no upgrade; withdrawals always work, and fixes ship as new versions depositors move to.
+- **Gas per strategy.** Each strategy adds range edges for swaps to cross; to be measured.
+- **MEV around pokes** is bounded by the guard and the fee engine, not removed.
+- **Self-funded records** can look better than they are; disclosed, not solved.
+- **Smiths are paid only at withdrawal**, so long-term holders pay late.
+- **Regulation.** A share of other people's gains resembles a curator or adviser fee.
+
+## Hookathon scope (16 Nov to 3 Dec, solo with AI assistance)
+
+Scope is settled at the start of the build. The core: the hook with the fee engine and its gates; the vault with the range template, floor, base and limit positions, `poke`, shares, deposits, withdrawals, the royalty with its high-water mark, hallmarks, reforge and retire; a forge page and a strategy page; a keeper script; a replayed week on a local fork with a mock oracle; deployment to Unichain Sepolia (PoolManager `0x00b0…62ac`, Chainlink ETH/USD `0xd9c9…6a9a` and USDC/USD `0x25Dd…b3EC`, Circle test USDC).
+
+Order: days 1 to 3, an integration test against the real PoolManager proving a rebalance settles to zero vault delta with claims and rounding, plus the hook with the fee engine; days 4 to 10, vault accounting and the royalty, with unit, fuzz and invariant tests (each strategy's assets conserved through deposits, partial exits and rebalances; no royalty beyond rate × realised gain; no leakage between strategies; every currency backed); days 11 to 15, frontend, keeper, fee-setting tests on the replay, testnet deployment; days 16 to 18, measured gas, MEV tests, README with credits, video.
+
+Demo: Alice forges "Active ETH" and Carol forges "Steady ETH"; Bob deposits in both; neither smith has any function that changes their strategy; the replayed week runs with pokes; Bob withdraws and the screen shows each result, what holding would have given, and each royalty (zero for the one that trailed); a copy shows its hallmark label.
+
+Roadmap: third-party rule modules, smith profiles, rankings and badges, a social layer and following smiths, guilds (curators allocating across strategies), transferable shares, multi-pool strategies, a stablecoin version on StablePair's fee logic, and an optional protocol cut of royalties.
+
+## Credits and prior art
+
+Uniswap Labs VolatilePairHook fee engine and HookMiner (v4-hooks-public, MIT), Charm Alpha Vaults (base and limit positions), Bunni v2 (hub and hook split; its 2025 exploit as a rounding lesson), CuratedLP, LP Agent Copy LP, Arrakis, Gamma, Steer, Derive vault fees (benchmark-asset performance fees), hookforge EpochRebalance, Alucard (UHI11 cohort), Topaz Blue/Bancor and Drossos et al. LP studies, the LVR paper (Milionis et al.).
