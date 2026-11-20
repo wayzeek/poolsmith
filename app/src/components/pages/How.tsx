@@ -11,38 +11,54 @@ import { RankRows } from "../RankRows";
 import { replayWeekLabel } from "../Shell";
 import { BADGES } from "@/lib/badges";
 import { usd } from "@/lib/copy";
-import { fmtDay, fmtPct } from "@/lib/format";
-import { cooldownText } from "@/lib/format";
+import { cooldownText, fmtDay, fmtPct } from "@/lib/format";
 import { useEthUsd, useReplay } from "@/lib/hooks";
 import { exampleSeries } from "@/lib/results";
 import { bandLabel, bandPrices, vsHoldingAfterMove } from "@/lib/range";
 import { PRESETS, type PresetKey } from "@/lib/rules-form";
-
-const BEHIND_PRESETS: PresetKey[] = ["active", "balanced", "calm"];
 import { ticksToPct } from "@/lib/rules";
 import { replayFor } from "@/lib/replay-match";
 import { MIN_RECORD_WEEKS } from "@/lib/stats";
 
-const SECTIONS = [
-  { id: "where", label: "Where your money goes" },
-  { id: "band", label: "How a band earns" },
-  { id: "behind", label: "Why you can trail holding" },
-  { id: "moves", label: "Moving the band" },
-  { id: "fees", label: "Swap fees" },
-  { id: "price", label: "The price feed" },
-  { id: "result", label: "Did it work?" },
-  { id: "paid", label: "When the creator is paid" },
-  { id: "rules", label: "The rules" },
-  { id: "locked", label: "What can't change" },
-  { id: "risks", label: "Risks" },
-  { id: "hallmarks", label: "Hallmarks and copies" },
-  { id: "leaderboard", label: "Leaderboard" },
+const BEHIND_PRESETS: PresetKey[] = ["active", "balanced", "calm"];
+const MOVES = [-10, -2.4, 2.4, 10];
+
+/** The page in three parts, in the order a depositor needs them: their money, how it runs, and the creators. */
+const GROUPS: { label: string; sections: { id: string; label: string }[] }[] = [
+  {
+    label: "Your money",
+    sections: [
+      { id: "where", label: "Where your money goes" },
+      { id: "band", label: "How a band earns" },
+      { id: "behind", label: "Why you can end up behind" },
+      { id: "result", label: "Did it work?" },
+      { id: "safety", label: "What's safe and what isn't" },
+    ],
+  },
+  {
+    label: "How it runs",
+    sections: [
+      { id: "moves", label: "Moving the band" },
+      { id: "fees", label: "Swap fees" },
+      { id: "price", label: "The price feed" },
+      { id: "rules", label: "Reading a strategy's rules" },
+    ],
+  },
+  {
+    label: "Creators",
+    sections: [
+      { id: "paid", label: "How creators are paid" },
+      { id: "hallmarks", label: "Hallmarks and copies" },
+      { id: "ranks", label: "Badges and ranks" },
+    ],
+  },
 ];
+const IDS = GROUPS.flatMap((g) => g.sections.map((s) => s.id));
 
 export function How() {
   const replay = useReplay();
   const ethUsd = useEthUsd() ?? 0;
-  const [active, setActive] = useState(SECTIONS[0].id);
+  const [active, setActive] = useState(IDS[0]);
   const [ahead, setAhead] = useState(true);
   const a = PRESETS.active.config;
   const data = replay.data;
@@ -52,16 +68,25 @@ export function How() {
   const band = bandPrices(ethUsd, a.halfWidth);
 
   useEffect(() => {
-    const els = SECTIONS.map((s) => document.getElementById(s.id)).filter(Boolean) as HTMLElement[];
+    const els = IDS.map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[];
     const obs = new IntersectionObserver(
       (entries) => {
         const vis = entries.filter((e) => e.isIntersecting).sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0];
         if (vis) setActive(vis.target.id);
       },
-      { rootMargin: "-80px 0px -60% 0px" },
+      { rootMargin: "-90px 0px -55% 0px" },
     );
     els.forEach((e) => obs.observe(e));
-    return () => obs.disconnect();
+    // The last sections are too short to reach the trigger line, so at the bottom of the page the last one is current.
+    const atEnd = () => {
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) setActive(IDS[IDS.length - 1]);
+    };
+    window.addEventListener("scroll", atEnd, { passive: true });
+    atEnd();
+    return () => {
+      obs.disconnect();
+      window.removeEventListener("scroll", atEnd);
+    };
   }, []);
 
   return (
@@ -71,9 +96,9 @@ export function How() {
         <div className="scene">
           <HowSceneCanvas ahead={ahead} />
           <div className="captions">
-            <span>The rules are forged once</span>
+            <span>A creator forges the rules once</span>
             <span>Your money earns trading fees</span>
-            <span>The smith is paid only if you&apos;re ahead</span>
+            <span>The creator is paid only if you&apos;re ahead</span>
           </div>
           <div className="quick" role="group" aria-label="Show ahead or behind" style={{ justifyContent: "flex-end" }}>
             <button type="button" aria-pressed={ahead} onClick={() => setAhead(true)}>Ahead</button>
@@ -82,44 +107,56 @@ export function How() {
         </div>
         <div className="howgrid">
           <nav className="toc" aria-label="Contents">
-            {SECTIONS.map((s) => (
-              <a key={s.id} href={`#${s.id}`} aria-current={active === s.id ? "true" : undefined}>
-                {s.label}
-              </a>
+            {GROUPS.map((g) => (
+              <div key={g.label} className="tocgroup">
+                <span className="toclabel">{g.label}</span>
+                {g.sections.map((s) => (
+                  <a key={s.id} href={`#${s.id}`} aria-current={active === s.id ? "true" : undefined}>
+                    {s.label}
+                  </a>
+                ))}
+              </div>
             ))}
           </nav>
           <div className="howbody">
             <section id="where">
               <h2>Where your money goes</h2>
-              <p>You hand ETH and USDC to a strategy. It puts them in a Uniswap pool where traders swap ETH for USDC and back, and every swap pays a fee. Your share of those fees is what you earn. Withdraw any time after the block you deposited in, and you get ETH and USDC back.</p>
-            </section>
-            <section id="band">
-              <h2>How a band earns</h2>
-              <p>A strategy doesn&apos;t spread your money over every possible price. It puts most of it in a band around today&apos;s price. While ETH trades inside the band, each swap uses your money and pays you. Outside it, your money sits as one token and earns nothing until the band is moved.</p>
-              {ethUsd > 0 && data ? (
-                <div className="visual">
-                  <BandPicture prices={data.data.oracle.map((v) => v / 1e8)} today={ethUsd} halfWidth={a.halfWidth} width={520} />
-                  <p className="note">The Active band, {bandLabel(a.halfWidth)}, over the replayed weeks.</p>
-                </div>
-              ) : null}
-              <div className="rows" style={{ marginTop: "var(--s3)" }}>
-                <Row k="Narrow band">Earns more per dollar while ETH is inside, but ETH leaves it sooner.</Row>
-                <Row k="Wide band">Earns less per dollar, and ETH stays inside longer.</Row>
-                <Row k="Safety share">A slice spread over every price. It always earns a little and keeps the pool from ever being empty.</Row>
+              <p>You put ETH and USDC into a strategy. The strategy adds them to a Uniswap pool where traders swap between the two, and every swap pays a fee. Your share of those fees is what you earn.</p>
+              <div className="rows">
+                <Row k="You deposit">ETH and USDC, in the mix the strategy needs right now.</Row>
+                <Row k="You earn">A share of every swap fee while ETH trades inside the strategy&apos;s band.</Row>
+                <Row k="You withdraw">Any time from the next block on. You get ETH and USDC back.</Row>
               </div>
             </section>
+
+            <section id="band">
+              <h2>How a band earns</h2>
+              <p>A strategy puts most of your money in a price band around today&apos;s ETH price. While ETH trades inside the band, swaps use your money and you earn. If ETH leaves the band, your money sits in one token and earns nothing until the band is moved.</p>
+              {ethUsd > 0 && data ? (
+                <div className="visual">
+                  <BandPicture prices={data.data.oracle.map((v) => v / 1e8)} today={ethUsd} halfWidth={a.halfWidth} width={560} />
+                  <p className="note">Active ETH&apos;s band, {bandLabel(a.halfWidth)}, against the replayed weeks.</p>
+                </div>
+              ) : null}
+              <div className="rows">
+                <Row k="Narrow band">Earns more per dollar while ETH is inside it, but ETH leaves it sooner.</Row>
+                <Row k="Wide band">Earns less per dollar, and ETH stays inside it longer.</Row>
+                <Row k="Safety share">A small slice spread over every price. It always earns a little and never has to move.</Row>
+              </div>
+            </section>
+
             <section id="behind">
-              <h2>Why you can trail holding</h2>
-              <p>To let traders swap, the band sells ETH as the price rises and buys ETH as it falls. So after a big move either way you hold less of whatever went up than if you&apos;d kept your coins. Fees have to make up the gap. Narrow bands earn more fees but lose more for the same move.</p>
-              <table className="weeks" style={{ marginTop: "var(--s3)" }}>
+              <h2>Why you can end up behind</h2>
+              <p>A band trades against the market. When ETH rises it sells ETH, and when ETH falls it buys. So after a big move you hold less of whatever went up than if you had simply kept your coins. Fees have to make up that gap.</p>
+              <table className="weeks">
                 <thead>
                   <tr>
-                    <th>ETH moves</th>
+                    <th>If ETH moves</th>
                     {BEHIND_PRESETS.map((k) => <th key={k} className="r">{PRESETS[k].from}</th>)}
                   </tr>
                 </thead>
                 <tbody>
-                  {[-10, -2.4, 2.4, 10].map((m) => (
+                  {MOVES.map((m) => (
                     <tr key={m}>
                       <td><span className="n">{`${m > 0 ? "+" : "−"}${fmtPct(Math.abs(m))}%`}</span></td>
                       {BEHIND_PRESETS.map((k) => <td key={k} className="r"><Signed value={vsHoldingAfterMove(PRESETS[k].config.halfWidth, m)} /></td>)}
@@ -127,51 +164,90 @@ export function How() {
                   ))}
                 </tbody>
               </table>
-              <p className="note">Each band against just holding, before fees, with the band left where it was. 2.4% is about one day of ETH movement.</p>
+              <p className="note">Each band against just holding, before fees, with the band left where it was. A 2.4% move is about one typical day for ETH, measured over the 30 days before the replay. Narrow bands fall behind faster and earn more fees to make up for it.</p>
             </section>
-            <section id="moves">
-              <h2>Moving the band</h2>
-              <p>When ETH drifts far enough from the band&apos;s centre, the band is moved back around the price. Moving it doesn&apos;t undo the gap above: it locks it in, and the strategy starts earning again.</p>
-              <div className="rows" style={{ marginTop: "var(--s3)" }}>
-                <Row k="Who moves it">Anyone can. Poolsmith runs a bot that does.</Row>
-                <Row k="When">ETH is past the strategy&apos;s &quot;move back at&quot; point, the wait since the last move is over, and today&apos;s moves are under the daily limit.</Row>
-                <Row k="Safety checks">Chainlink&apos;s price is fresh, and the pool&apos;s price is close to it. Otherwise the move is refused, so a pushed price can&apos;t trigger one.</Row>
-                <Row k="What happens">The band is lifted and put back around the price. Nothing is swapped: the token left over waits just beside the price and fills as traders swap. The safety share never moves.</Row>
-                <Row k="Gas">Paid back to whoever moved it, and only when the band actually moves, from the strategy&apos;s gas budget: a slice of its fees that its depositors share. Never from the money in the band.</Row>
-              </div>
-            </section>
-            <section id="fees">
-              <h2>Swap fees</h2>
-              <p>All strategies share one Uniswap v4 pool. Its hook belongs to Poolsmith: only Poolsmith can add money to the pool, nobody can inflate fees by donating, and the fee on every swap is set by Uniswap Labs&apos; VolatilePair fee engine.</p>
-              <div className="rows" style={{ marginTop: "var(--s3)" }}>
-                <Row k="Quiet market"><span className="n">0.0195%</span> each way <span className="note">0.039% between buying and selling</span></Row>
-                <Row k="After a move">The fee leans toward one side, up to <span className="n">0.0347%</span>, then settles back.</Row>
-                <Row k="Arbitrage">After the price jumps, trades in the next block that push it back pay an extra fee of half the jump. Much of what an arbitrage bot would make goes to depositors instead.</Row>
-                <Row k="Within a block">The fee rises the further the price is pushed.</Row>
-              </div>
-              <p className="note">Set once when the hook was deployed, scaled for Unichain&apos;s 1 second blocks from Uniswap&apos;s own settings.</p>
-            </section>
-            <section id="price">
-              <h2>The price feed</h2>
-              <p>Moving the band and the creator&apos;s cut use Chainlink&apos;s ETH/USD and USDC/USD prices. Your share of a strategy never does: deposits and withdrawals are in ETH and USDC, so a wrong price can&apos;t shrink what you own.</p>
-              <div className="rows" style={{ marginTop: "var(--s3)" }}>
-                <Row k="If it goes stale">Band moves and new strategies pause, and this app holds new deposits until the feed updates. Withdrawals keep working. The cut uses the last good price for up to one more day, then is waived.</Row>
-              </div>
-            </section>
+
             <section id="result">
               <h2>Did it work?</h2>
-              <p>Compare with doing nothing. {rp ? `$1,000 on ${fmtDay(rp.times[0])}, replayed:` : ""}</p>
+              <p>Compare what you have with what you would have had by simply holding. {rp ? `Here is $1,000 put into Active ETH on ${fmtDay(rp.times[0])}, replayed on real prices.` : ""}</p>
               {ex && rp ? (
                 <div className="visual">
-                  <DotChart {...ex} name="Strategy" width={520} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
+                  <DotChart {...ex} name="Strategy" width={560} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
                   <ReplayWeeks replay={rp} />
                   <p className="note">Replay of {week}.</p>
                 </div>
               ) : null}
             </section>
+
+            <section id="safety">
+              <h2>What&apos;s safe and what isn&apos;t</h2>
+              <p>What a strategy can and can&apos;t do with your money, and what can still go wrong.</p>
+              <div className="rows">
+                <Row k="The rules">Locked when the strategy is forged. Nobody can change them, not even its creator.</Row>
+                <Row k="Withdrawing">Always open. A creator can stop new deposits, never withdrawals.</Row>
+                <Row k="Ending up behind">
+                  You can.{" "}
+                  {rp ? (
+                    <>
+                      Active ETH finished <Signed value={rp.resultPct} /> against holding in the replay.
+                    </>
+                  ) : null}
+                </Row>
+                <Row k="A stale price">Bands stop moving until the feed is back, so a strategy can sit outside its band and earn nothing.</Row>
+                <Row k="The code">Tested, not audited, and it can&apos;t be upgraded. A fix means a new version you choose to move to.</Row>
+              </div>
+            </section>
+
+            <section id="moves">
+              <h2>Moving the band</h2>
+              <p>When ETH drifts too far from the middle of the band, the band is moved back around the price and starts earning again. If you were behind holding, moving the band makes that permanent, because the band no longer waits for the price to come back.</p>
+              <div className="rows">
+                <Row k="Who moves it">Anyone can. Poolsmith runs a bot that does.</Row>
+                <Row k="When">ETH has passed the strategy&apos;s &quot;move back at&quot; point, the wait since the last move is over, and the daily limit isn&apos;t used up.</Row>
+                <Row k="Safety checks">Chainlink&apos;s price is fresh and the pool&apos;s price is close to it. Otherwise the move is refused, so pushing the pool&apos;s price can&apos;t force one.</Row>
+                <Row k="What happens">The band is lifted and placed around the price again. Nothing is swapped. Any leftover token waits just beside the price and fills as traders swap. The safety share stays put.</Row>
+                <Row k="Who pays the gas">The strategy&apos;s gas budget, a small slice of its fees, repays whoever moved it, and only when the band actually moves. The money in the band is never touched.</Row>
+              </div>
+            </section>
+
+            <section id="fees">
+              <h2>Swap fees</h2>
+              <p>Every strategy shares one Uniswap v4 pool, run by Poolsmith&apos;s hook. Only Poolsmith can add money to the pool, and nobody can inflate its fees with donations. The fee on each swap is set by Uniswap Labs&apos; VolatilePair fee engine.</p>
+              <div className="rows">
+                <Row k="Quiet market"><span className="n">0.0195%</span> of the swap, buying or selling.</Row>
+                <Row k="After a move">One side gets dearer, up to <span className="n">0.0347%</span> of the swap, and the other cheaper. It eases back over the next blocks.</Row>
+                <Row k="Price-correcting trades">After the price jumps, trades in the next block that push it back pay an extra fee worth half the jump. That half goes to depositors instead of the trader.</Row>
+                <Row k="Pushing in one block">Swaps that keep pushing the price the same way within a block pay more.</Row>
+              </div>
+              <p className="note">Set once when the hook was deployed, scaled from Uniswap&apos;s own settings to Unichain&apos;s 1 second blocks.</p>
+            </section>
+
+            <section id="price">
+              <h2>The price feed</h2>
+              <p>Poolsmith reads ETH/USD and USDC/USD from Chainlink for two things only: deciding when a band moves, and working out the creator&apos;s cut. Your share of the pool never depends on it, because deposits and withdrawals are in ETH and USDC.</p>
+              <div className="rows">
+                <Row k="If it goes stale">Bands stop moving and no new strategies can be forged. This app also pauses deposits. Withdrawals keep working.</Row>
+                <Row k="The cut meanwhile">Uses the last good price for up to one more day, then is waived.</Row>
+              </div>
+            </section>
+
+            <section id="rules">
+              <h2>Reading a strategy&apos;s rules</h2>
+              <p>Every strategy page lists the same settings. These are Active ETH&apos;s.</p>
+              <div className="rows">
+                <Row k="Band">{ethUsd > 0 ? <span className="n">{`${usd(band.low)} to ${usd(band.high)}`}</span> : null} <span className="note">{bandLabel(a.halfWidth)} around today&apos;s price</span></Row>
+                <Row k="Safety share"><span className="n">{`${fmtPct(a.floorShareE6 / 10_000)}%`}</span> <span className="note">of the money, spread over every price</span></Row>
+                <Row k="Move back at"><span className="n">{`${fmtPct(ticksToPct(a.trigger))}%`}</span> <span className="note">from the middle of the band</span></Row>
+                <Row k="Wait between moves"><span className="n">{cooldownText(a.cooldown)}</span></Row>
+                <Row k="Moves per day"><span className="n">{a.maxRebalancesPerDay}</span> <span className="note">at most</span></Row>
+                <Row k="Gas budget"><span className="n">{`${fmtPct(a.keeperShareE6 / 10_000)}%`}</span> <span className="note">of fees</span></Row>
+                <Row k="Creator's cut"><span className="n">{`${fmtPct(a.royaltyE6 / 10_000)}%`}</span> <span className="note">of your gain over holding</span></Row>
+              </div>
+            </section>
+
             <section id="paid">
-              <h2>When the creator is paid</h2>
-              <p>Only from your gain over holding, when you withdraw, after any earlier shortfall is made back.</p>
+              <h2>How creators are paid</h2>
+              <p>The creator takes a cut of your gain over holding, and only when you withdraw. If you were behind before, you first have to make that back.</p>
               <table className="weeks">
                 <thead><tr><th>You withdraw</th><th className="r">Counts as gain</th><th className="r">Creator gets</th></tr></thead>
                 <tbody>
@@ -179,54 +255,24 @@ export function How() {
                   <tr><td>Later, $100 ahead</td><td className="r"><span className="n">$50</span></td><td className="r"><span className="n">$10</span></td></tr>
                 </tbody>
               </table>
-              <p className="note">With a 20% cut. The first $50 of the $100 only makes back the shortfall.</p>
+              <p className="note">With a 20% cut. The first $50 of the $100 only makes back what you were behind.</p>
             </section>
-            <section id="rules">
-              <h2>The rules</h2>
-              <h3 className="grp">Where it earns</h3>
-              <div className="rows">
-                <Row k="Band">{ethUsd > 0 ? <span className="n">{`${usd(band.low)} to ${usd(band.high)}`}</span> : null} <span className="note">{bandLabel(a.halfWidth)}</span></Row>
-                <Row k="Safety share"><span className="n">{`${fmtPct(a.floorShareE6 / 10_000)}%`}</span> <span className="note">kept at every price</span></Row>
-              </div>
-              <h3 className="grp">How it moves</h3>
-              <div className="rows">
-                <Row k="Move back at"><span className="n">{`${fmtPct(ticksToPct(a.trigger))}%`}</span> <span className="note">off centre</span></Row>
-                <Row k="Wait"><span className="n">{cooldownText(a.cooldown)}</span> <span className="note">between moves</span></Row>
-                <Row k="Moves per day"><span className="n">{a.maxRebalancesPerDay}</span> <span className="note">at most</span></Row>
-              </div>
-              <h3 className="grp">Who&apos;s paid</h3>
-              <div className="rows">
-                <Row k="Gas share"><span className="n">{`${fmtPct(a.keeperShareE6 / 10_000)}%`}</span> <span className="note">of fees, to whoever moves it</span></Row>
-                <Row k="Creator's cut"><span className="n">{`${fmtPct(a.royaltyE6 / 10_000)}%`}</span> <span className="note">of your gain over holding</span></Row>
-              </div>
-            </section>
-            <section id="locked">
-              <h2>What can&apos;t change</h2>
-              <p>Rules and code are locked when a strategy is forged. A creator can only stop new deposits, and you can always withdraw.</p>
-            </section>
-            <section id="risks">
-              <h2>Risks</h2>
-              <ul className="risks">
-                <li>You can end up behind holding. {rp ? (rp.resultPct < 0 ? <>Active did, <Signed value={rp.resultPct} /> in the replay.</> : <>Active was <Signed value={rp.resultPct} /> in the replay, but it can happen.</>) : null}</li>
-                <li>A stale price feed pauses band moves, so a strategy can sit outside its band and earn nothing until the feed is back. Withdrawals still work.</li>
-                <li>The contracts are tested, not audited, and can&apos;t be upgraded.</li>
-              </ul>
-            </section>
+
             <section id="hallmarks">
               <h2>Hallmarks and copies</h2>
-              <div className="cellflex" style={{ gap: "var(--s2)", alignItems: "center" }}>
-                <Hallmark seed="poolsmith-how-it-works" size={40} />
-                <p>A hallmark is a stamp made from a strategy&apos;s exact rules. A copy of the same rules is marked as one.</p>
+              <div className="hmrow">
+                <Hallmark seed="poolsmith-how-it-works" size={48} />
+                <p>Every strategy gets a hallmark, a stamp made from its exact rules. The first strategy with a set of rules is the Original. Anyone who registers the same rules later is labelled a copy and starts with an empty record. Original only means first to register.</p>
               </div>
-              <div style={{ marginTop: "var(--s3)" }} />
-              <BadgeShelf earned={BADGES.map((b) => b.id)} />
             </section>
-            <section id="leaderboard">
-              <h2>Leaderboard</h2>
-              <p>Ranked by vs just holding once a strategy has {MIN_RECORD_WEEKS} weeks of record. One week can be luck.</p>
-              <p style={{ marginTop: "var(--s2)" }}>Creators rank up from their strategies&apos; records, and their smith wears the gear.</p>
-              <div style={{ marginTop: "var(--s2)" }}><RankRows /></div>
-              <p style={{ marginTop: "var(--s3)", display: "flex", gap: "var(--s3)", alignItems: "center" }}>
+
+            <section id="ranks">
+              <h2>Badges and ranks</h2>
+              <p>Badges come only from what happened on-chain. Hover one to see how it&apos;s earned.</p>
+              <div className="visual"><BadgeShelf earned={BADGES.map((b) => b.id)} /></div>
+              <p className="lead2">Creators rank up from their strategies&apos; records, and the smith on their profile wears the gear. Strategies are ranked on the leaderboard once they have {MIN_RECORD_WEEKS} weeks of record, because one good week can be luck.</p>
+              <div className="visual"><RankRows /></div>
+              <p className="howcta">
                 <Link className="btn primary" href="/">Choose a strategy</Link>
                 <Link className="link" href="/leaderboard">See the leaderboard</Link>
               </p>

@@ -472,15 +472,27 @@ td.r .inl{margin-left:6px}
 .idea .panel{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1);min-width:0}
 .idea .panel p{font-size:15px;line-height:22px;max-width:240px}
 .idea .flow{justify-self:center}
-.howgrid{display:grid;grid-template-columns:200px minmax(0,640px);gap:var(--s5);align-items:start}
-.toc{position:sticky;top:80px;display:flex;flex-direction:column;gap:2px}
-.toc a{color:var(--muted);text-decoration:none;font-size:15px;line-height:22px;padding:4px 0}
+.howgrid{display:grid;grid-template-columns:220px minmax(0,640px);gap:var(--s5);align-items:start}
+.toc{position:sticky;top:88px;display:flex;flex-direction:column;gap:var(--s3)}
+.tocgroup{display:flex;flex-direction:column}
+.toclabel{font-size:13px;line-height:18px;color:var(--muted);margin-bottom:6px}
+.toc a{color:var(--muted);text-decoration:none;font-size:15px;line-height:22px;padding:4px 0 4px 12px;box-shadow:inset 1px 0 0 var(--line)}
 .toc a:hover{color:var(--ink)}
-.toc a[aria-current]{color:var(--ink);box-shadow:inset 2px 0 0 var(--ink);padding-left:10px;margin-left:-12px}
-.howbody section{margin-bottom:var(--s5);scroll-margin-top:80px}
-.howbody section>p{max-width:560px}
+.toc a[aria-current]{color:var(--ink);box-shadow:inset 2px 0 0 var(--ink)}
+.howbody section{padding:var(--s4) 0 var(--s5);border-top:1px solid var(--line);scroll-margin-top:72px}
+.howbody section:first-child{border-top:0;padding-top:0}
+.howbody h2{margin:0 0 var(--s2)}
+.howbody section>p{max-width:600px}
+.howbody section>p+p{margin-top:var(--s2)}
 .howbody .visual{margin-top:var(--s3)}
-.howbody h3.grp{font-size:13px;line-height:18px;color:var(--muted);margin:var(--s3) 0 var(--s1)}
+.howbody .rows{margin-top:var(--s3);--label:180px}
+.howbody table{margin-top:var(--s3)}
+.howbody section>.note,.howbody .visual .note{margin-top:var(--s1)}
+.howbody .lead2{margin-top:var(--s4)}
+@media (max-width:640px){.howbody .rows{--label:1fr}}
+.hmrow{display:flex;gap:var(--s3);align-items:flex-start}
+.hmrow p{max-width:520px}
+.howcta{margin-top:var(--s4);display:flex;gap:var(--s3);align-items:center}
 .risks{margin:var(--s2) 0 0;padding-left:var(--s3);display:grid;gap:var(--s1)}
 table.weeks{margin-top:var(--s3);max-width:520px}
 .canvasless{display:none}
@@ -529,3 +541,4 @@ td .cellflex>div{white-space:nowrap}
 .ladder li .note{display:block;max-width:28ch}
 .rankrows .row{align-items:center}
 .rankrows .k{display:flex;align-items:center;gap:var(--s1)}
+.howbody .rows+.note{margin-top:var(--s3)}
