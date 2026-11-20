@@ -20,38 +20,67 @@ The repo also holds a keeper bot (`keeper/`) that simulates `poke` for every str
 
 ## Results from replayed weeks
 
-The two demo strategies, Active ETH (range ±1 day of ETH volatility) and Steady ETH (±1 week), are replayed against two real weeks of mainnet: every Chainlink ETH/USD round, and every swap on the Uniswap v3 USDC/WETH 0.05% pool, scaled down to Poolsmith's size. Their settings come from the 30 days of Chainlink history before each week, so nothing is fitted to the week being replayed. 9 to 16 November is the most recent full week before the build started. 2 to 9 November was added by a rule fixed before it was run, to cover a calmer week as well: the most recent earlier full week whose ETH move (6.6%) was smaller than one week of ETH volatility measured on 9 November (7.07%).
+The three demo strategies run once through three consecutive real weeks of mainnet: every Chainlink ETH/USD round, and every swap on the Uniswap v3 USDC/WETH 0.05% pool, scaled down to Poolsmith's size. Active ETH has a range of ±1 day of ETH volatility, Steady ETH ±1 week, and Balanced ETH the geometric mean of the two bands (the rule behind the app's Balanced preset). Their settings are fixed once, from the 30 days of Chainlink history before 26 October (a day of volatility is 2.38%, so the ranges are ±2.4%, ±3.8% and ±6.3%), and then never change, so no band, floor or royalty rule is fitted to the weeks replayed. The keeper shares are the exception: each is calibrated from the gas its rebalances used in this run, as a cost model and not a performance setting (3, 4 and 2 millionths of fees, too small to move the results).
 
-| Week | Strategy | Fees earned | Rebalances | Result vs holding | Royalty |
-| --- | --- | --- | --- | --- | --- |
-| 2 to 9 Nov 2026 | Active ETH | $1,046 | 3 | −5.6% | $0 |
-| 2 to 9 Nov 2026 | Steady ETH | $410 | 2 | −3.5% | $0 |
-| 9 to 16 Nov 2026 | Active ETH | $955 | 6 | −5.7% | $0 |
-| 9 to 16 Nov 2026 | Steady ETH | $419 | 2 | −3.8% | $0 |
+The run is a sideways week followed by the two weeks after it, and it was assembled in that order after the fact. The two falling weeks, 2 and 9 November, were replayed first, because every week the build had data for had fallen. The sideways week was then added by a rule stated before it was run, to show a calm market as well as falling ones, and the run ends at 16 November, the last full week before the build. A sideways week is a full Monday-to-Monday week whose net ETH move is smaller than one day of ETH volatility, measured over the 30 days before it. `python3 -I script/data/build_replay.py --select` applies the rule to the Chainlink history and prints each week it can test. 26 October to 2 November is the most recent sideways one (ETH moved −2.2%, against 2.38% of daily volatility); the weeks after it do not qualify (ETH moved −6.6% and −13.6%, against 2.45% and 2.67%). The depositor puts in about $46,400, 10 ETH and the USDC to match at the 26 October price, and every figure below is that depositor's, valued at the oracle price. "Vs holding" is the depositor's value divided by what simply holding the deposit would be worth, minus one, compared at the end of the period against the start (for a week, that is 1 plus the depositor's return over 1 plus the holder's return, minus one; for the run, exit value over holding value, minus one). The dollar gap between the depositor's change and the holder's change over the period is in brackets. Fees are the depositor's share of what the strategy earned.
 
-Both strategies trail holding in both weeks, so neither smith earns a royalty. ETH fell over both weeks, by 6.6% and 13.6%. An LP position buys ETH all the way down, so it ends holding more ETH at a lower price than a holder does, and fees have to outrun that loss. ETH/USDC is a hard pair for LPs (see Open problems in the design doc).
+ETH moved −2.2%, −6.6% and −13.6% over the three weeks, −21.2% in all.
 
-The replay is a model with these limits:
+**Active ETH**
+
+| | 26 Oct to 2 Nov | 2 to 9 Nov | 9 to 16 Nov | All three weeks |
+| --- | --- | --- | --- | --- |
+| Fees earned | $2,012 | $814 | $561 | $3,387 |
+| Rebalances | 2 | 3 | 4 | 9 |
+| Your money | +$833 (+1.8%) | −$4,526 (−9.6%) | −$5,020 (−11.8%) | −$8,714 (−18.8%) |
+| Holding | −$522 (−1.1%) | −$1,498 (−3.3%) | −$2,888 (−6.5%) | −$4,908 (−10.6%) |
+| Vs holding | +3.0% (+$1,354) | −6.5% (−$3,028) | −5.6% (−$2,132) | −9.2% (−$3,805) |
+
+**Balanced ETH**
+
+| | 26 Oct to 2 Nov | 2 to 9 Nov | 9 to 16 Nov | All three weeks |
+| --- | --- | --- | --- | --- |
+| Fees earned | $1,403 | $634 | $335 | $2,373 |
+| Rebalances | 1 | 4 | 4 | 9 |
+| Your money | +$564 (+1.2%) | −$3,664 (−7.8%) | −$5,178 (−12.0%) | −$8,279 (−17.8%) |
+| Holding | −$522 (−1.1%) | −$1,498 (−3.3%) | −$2,888 (−6.5%) | −$4,908 (−10.6%) |
+| Vs holding | +2.4% (+$1,086) | −4.7% (−$2,166) | −5.8% (−$2,290) | −8.1% (−$3,370) |
+
+**Steady ETH**
+
+| | 26 Oct to 2 Nov | 2 to 9 Nov | 9 to 16 Nov | All three weeks |
+| --- | --- | --- | --- | --- |
+| Fees earned | $849 | $494 | $169 | $1,512 |
+| Rebalances | 0 | 1 | 2 | 3 |
+| Your money | +$252 (+0.5%) | −$1,973 (−4.2%) | −$5,190 (−11.6%) | −$6,911 (−14.9%) |
+| Holding | −$522 (−1.1%) | −$1,498 (−3.3%) | −$2,888 (−6.5%) | −$4,908 (−10.6%) |
+| Vs holding | +1.7% (+$774) | −1.0% (−$475) | −5.5% (−$2,301) | −4.8% (−$2,002) |
+
+Each strategy beats holding in the sideways week and trails it in both falling weeks, so over the three weeks none beats holding and no smith earns a royalty. The narrower the range, the more fees it earns, but over the three weeks the widest range trails holding least and the narrowest most. An LP position buys ETH all the way down, so it ends holding more ETH at a lower price than a holder does, and fees have to outrun that loss. ETH/USDC is a hard pair for LPs (see Open problems in the design doc).
+
+The three strategies share one pool and split its flow by liquidity, so adding or removing one changes the others' fees. The replay is a model with these limits:
 
 - Flow is mainnet's, scaled by the ratio of Poolsmith's liquidity to the mainnet pool's. A replayed swap fills in Poolsmith only while its all-in price beats mainnet's, and only up to mainnet's post-swap price; after each swap an arbitrageur moves Poolsmith's price back to the band around mainnet's.
 - The arbitrageur pays no gas and has no competition, and mainnet's own arbitrage swaps are also in the replayed flow, so some arbitrage is counted twice. Both push the results down.
 - Chainlink lags the market by up to its 0.5% deviation threshold, and the strategies only see Chainlink.
-- Values are marked at the oracle price, and fees not yet collected are left out until the next rebalance or the exit.
+- Values are marked at the oracle price. The weekly and total figures count fees not yet collected; the hourly series in `out-sim/` leaves them out until the next rebalance or the exit.
 - Each strategy's keeper share is calibrated from the gas its rebalances used at Unichain's base fee, without the L1 data fee, so it slightly underprices keepers.
 - Other LPs in the pool and real routers are not modelled.
 
-To reproduce a week:
+To reproduce the run:
 
 ```bash
-python3 -I script/data/build_replay.py 2026-11-09          # timeline and settings, keeper share 0
-REPLAY_WEEK=2026-11-09 FOUNDRY_PROFILE=sim forge test -vv  # first pass, measures rebalance gas
-python3 -I script/data/calibrate_keeper.py 2026-11-09      # sets each keeper share from that gas
-REPLAY_WEEK=2026-11-09 FOUNDRY_PROFILE=sim forge test -vv  # the run in the table
+python3 -I script/data/build_replay.py --from 2026-10-26 --weeks 3   # timeline and settings, keeper share 0
+REPLAY_RUN=2026-10-26 FOUNDRY_PROFILE=sim forge test -vv             # first pass, measures rebalance gas
+python3 -I script/data/calibrate_keeper.py run-2026-10-26            # sets each keeper share from that gas
+REPLAY_RUN=2026-10-26 FOUNDRY_PROFILE=sim forge test -vv             # the run in the tables
+python3 -I script/data/summarize_run.py run-2026-10-26               # adds the per-week summary to the output
+python3 -I script/data/build_replay.py --select                      # the week-selection rule, with every week it tests
 ```
 
-The settings in `data/` already hold the calibrated keeper shares, so the last command alone reproduces the table; `build_replay.py` resets them to zero. Results are written to `out-sim/`, which is not committed.
+The settings in `data/` already hold the calibrated keeper shares, so the fourth and fifth commands alone reproduce the tables; `build_replay.py` resets them to zero. The sim records each strategy's value at every week boundary by exiting the depositor in a snapshot that it then reverts, so the weekly figures include fees not yet collected and the run itself is unchanged. Results are written to `out-sim/replay-run-2026-10-26.json` with hourly series, and `out-sim/` is not committed.
 
-The raw data is in `data/`. The scripts that fetched it (`script/data/fetch_chainlink.py`, `script/data/fetch_swaps.py`) take an archive RPC URL.
+The raw data is in `data/`: Chainlink rounds from 26 September to 16 November, and the mainnet swaps for the three weeks. The scripts that fetched it (`script/data/fetch_chainlink.py`, `script/data/fetch_swaps.py`) take an archive RPC URL; MEV Blocker's public endpoint served it.
 
 ## Running it
 
@@ -63,7 +92,7 @@ forge test                                 # contract tests, including fuzz and 
 pnpm abi                                   # build and export the ABIs the app and keeper use
 ```
 
-For a local demo, start anvil and deploy everything with mock feeds at the start of the replayed week:
+For a local demo, start anvil and deploy everything with mock feeds at the start of the replayed run:
 
 ```bash
 anvil
@@ -73,7 +102,7 @@ forge script script/LocalDemo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast 
 pnpm app                                   # http://localhost:3000
 ```
 
-The two demo strategies are forged by anvil accounts 2 and 3 (Active ETH and Steady ETH), so import one of those keys into your wallet to see a creator's page. The mock feeds go stale 24 hours after deployment, after which rebalances and deposits revert, so redeploy on a fresh anvil for a later session. The replay page reads the results in `out-sim/`, so run the replay first if you want it filled. The keeper runs with `RPC_URL`, `PRIVATE_KEY` and `VAULT` set: `pnpm keeper`.
+The three demo strategies are forged by anvil accounts 2, 3 and 4 (Active ETH, Balanced ETH and Steady ETH), with the settings in `data/replay-run-2026-10-26-settings.json`, so import one of those keys into your wallet to see a creator's page. The mock feeds go stale 24 hours after deployment, after which rebalances and deposits revert, so redeploy on a fresh anvil for a later session. The replay page reads the results in `out-sim/`, so run the replay first if you want it filled. The keeper runs with `RPC_URL`, `PRIVATE_KEY` and `VAULT` set: `pnpm keeper`.
 
 To deploy on Unichain Sepolia, `script/Deploy.s.sol` takes a keystore account: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`.
 

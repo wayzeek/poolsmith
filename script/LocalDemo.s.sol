@@ -23,9 +23,10 @@ import {PoolsmithParams} from "./PoolsmithParams.sol";
 
 /// @title LocalDemo
 /// @notice Deploys a complete Poolsmith on a local anvil chain for the frontend: PoolManager, mock feeds at the
-///         start of the replay week, mock USDC, hook, vault, zapper, a seeded outside pool, and the two demo
-///         strategies with the replay week's settings (REPLAY_WEEK, 2026-11-09 when unset). Writes the addresses to
-///         deployments/local.json
+///         start of the replayed run, mock USDC, hook, vault, zapper, a seeded outside pool, and the three demo
+///         strategies (Active ETH, Balanced ETH, Steady ETH) with the run's settings from
+///         data/replay-run-<REPLAY_RUN>-settings.json (REPLAY_RUN, 2026-10-26 when unset; REPLAY_WEEK instead names a
+///         single-week settings file, which holds two strategies). Writes the addresses to deployments/local.json
 /// @dev anvil &  forge script script/LocalDemo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast \
 ///        --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
 ///        --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
@@ -34,15 +35,20 @@ contract LocalDemo is Script {
 
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
 
-    /// @notice Anvil's well-known test keys for accounts 2 and 3, the demo smiths. Local chains only
-    uint256[2] internal _smithKeys = [
+    /// @notice Anvil's well-known test keys for accounts 2, 3 and 4, the demo smiths in settings order. Local chains
+    ///         only
+    uint256[3] internal _smithKeys = [
         0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a,
-        0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6
+        0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6,
+        0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a
     ];
 
     function run() external {
-        string memory _json =
-            vm.readFile(string.concat("data/replay-", vm.envOr("REPLAY_WEEK", string("2026-11-09")), "-settings.json"));
+        string memory _name = vm.envOr("REPLAY_WEEK", string(""));
+        if (bytes(_name).length == 0) _name = string.concat("run-", vm.envOr("REPLAY_RUN", string("2026-10-26")));
+        string memory _json = vm.readFile(string.concat("data/replay-", _name, "-settings.json"));
+        uint256 _count = abi.decode(vm.parseJson(_json, ".strategies[*].name"), (string[])).length;
+        require(_count <= _smithKeys.length, "more strategies than smith keys");
         uint256 _price = vm.parseJsonUint(_json, ".startPrice");
 
         vm.startBroadcast();
@@ -96,15 +102,15 @@ contract LocalDemo is Script {
         PoolsmithZapper _zapper = new PoolsmithZapper(_vault, _outside);
         PoolSwapTest _swapRouter = new PoolSwapTest(_manager);
 
-        // Fund the two demo smiths before the deployer's broadcast ends.
-        for (uint256 _i; _i < 2; _i++) {
+        // Fund the demo smiths before the deployer's broadcast ends.
+        for (uint256 _i; _i < _count; _i++) {
             _usdc.mint(vm.addr(_smithKeys[_i]), 1_000_000e6);
         }
         vm.stopBroadcast();
 
-        // The two demo strategies with the replay week's settings, each forged by its own smith (anvil accounts 2
-        // and 3), as in the design doc's demo where Alice forges Active ETH and Carol forges Steady ETH.
-        for (uint256 _i; _i < 2; _i++) {
+        // The demo strategies with the run's settings, each forged by its own smith (anvil accounts 2, 3 and 4, in the
+        // settings' order: Active ETH, Balanced ETH, Steady ETH).
+        for (uint256 _i; _i < _count; _i++) {
             vm.startBroadcast(_smithKeys[_i]);
             _usdc.approve(address(_vault), type(uint256).max);
             string memory _k = string.concat(".strategies[", vm.toString(_i), "]");

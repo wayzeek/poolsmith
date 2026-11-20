@@ -90,17 +90,18 @@ A position needs both tokens in the strategy's current mix, so a depositor holdi
 
 ## Demo strategies
 
-Smith settings are choices, not protocol values. The two demo strategies tie theirs to ETH's own volatility, measured from the 30 days of Chainlink history before each replayed week (2.45% a day before 2 November, 2.67% before 9 November):
+Smith settings are choices, not protocol values. The three demo strategies tie theirs to ETH's own volatility, measured once from the 30 days of Chainlink history before the replayed run begins on 26 October (2.38% a day):
 
 - **Active ETH**: range ±1 day of volatility, re-centre when the price moves half the width from the centre, cooldown of one Chainlink update, 24-hour limit set from the expected number of such moves per day, floor 10%, royalty 20%.
+- **Balanced ETH**: range at the geometric mean of the other two widths, since a band's width grows with the square root of the time it covers, taken as the even number of ticks at or below it; the same trigger, cooldown and limit rules, and the midpoints of the other two's floor and royalty, 17.5% and 15%.
 - **Steady ETH**: range ±1 week of volatility (daily × √7), the same trigger, cooldown and limit rules, floor 25%, royalty 10%.
 
-Each strategy's keeper budget is set to the share of fees its expected rebalances cost in the replayed week. The floor and royalty values only make the two strategies differ for the demo.
+The run replays three consecutive real weeks with these settings fixed. It is a sideways week followed by the two weeks after it, and it was assembled in that order after the fact: the two falling weeks (2 and 9 November) were replayed first, because every week in the data had fallen, and the sideways week was added afterwards by a rule stated before it was run. A sideways week is one whose net ETH move is smaller than one day of ETH volatility measured over the 30 days before it, and `build_replay.py --select` applies the rule to the Chainlink history; 26 October to 2 November (−2.2%) is the most recent one. The run ends at 16 November, the last full week before the build. Each strategy's keeper budget is set to the share of fees its rebalances cost over the run, so the keeper shares are calibrated on the run itself; the band, floor and royalty rules are fixed before it. The floor and royalty values only make the strategies differ for the demo.
 
 ## Open problems
 
 - **Cold start and routing.** The pool starts empty and must win flow from the large ETH/USDC pools. Uniswap's router routes no hooks on Unichain Sepolia, and on mainnet a hook with swap callbacks or dynamic fees needs Uniswap Labs' allowlist review (verified source, not upgradeable, not extractive), which this hook is built to meet. Go-to-market: start with new tokens that have no dominant pool, then seek allowlisting. Aggregator hooks pull outside liquidity into v4 and do not help here.
-- **ETH/USDC is a hard pair for LPs.** Most strategies may trail holding; the fee engine reduces arbitrage leakage but does not remove it. In both replayed weeks both demo strategies trail holding.
+- **ETH/USDC is a hard pair for LPs.** Most strategies may trail holding; the fee engine reduces arbitrage leakage but does not remove it. In the replayed run all three demo strategies beat holding in the sideways week and trail it over the three weeks, since ETH fell 21% across them.
 - **Oracle lag.** Chainlink updates on a 0.5% move or daily, so in fast markets the guard can refuse rebalances exactly when they are needed. v1 checks only that answers are positive and within the heartbeat; round completeness, price bounds and an L2 sequencer-uptime check are not yet applied.
 - **Slow JIT.** No finite lock makes it impossible to park liquidity before a predictable trade; the one-block lock only removes the single-swap version.
 - **Immutable means bugs are immutable.** No pause and no upgrade; withdrawals always work, and fixes ship as new versions depositors move to.
@@ -117,7 +118,7 @@ Scope was settled on 19 November: everything below is core, including the zapper
 
 Order: days 1 to 3, an integration test against the real PoolManager proving a rebalance settles to zero vault delta with claims and rounding, plus the hook with the fee engine; days 4 to 10, vault accounting and the royalty, with unit, fuzz and invariant tests (each strategy's assets conserved through deposits, partial exits and rebalances; no royalty beyond rate × realised gain; no leakage between strategies; every currency backed; a basis grows only by its owner's own deposits); days 11 to 15, frontend, keeper, fee-setting tests on the replay, testnet deployment; days 16 to 18, measured gas, MEV tests, README with credits, video.
 
-Demo: Alice forges "Active ETH" and Carol forges "Steady ETH"; Bob deposits in both; neither smith has any function that changes their strategy; the replayed week runs with pokes; Bob withdraws and the screen shows each result, what holding would have given, and each royalty (zero for the one that trailed); a copy shows its hallmark label.
+Demo: three smiths forge "Active ETH", "Balanced ETH" and "Steady ETH"; Bob deposits in all three; neither smith has any function that changes their strategy; the replayed run (a sideways week, then two falling weeks) runs with pokes; Bob withdraws and the screen shows each result, what holding would have given, and each royalty (zero for the ones that trailed); a copy shows its hallmark label.
 
 Roadmap: patient single-token deposits, where the leftover token waits as a limit range that other swaps fill and joins the strategy at the next poke (this needs oracle-priced shares, which v1 avoids), third-party rule modules, smith profiles, rankings and badges, a social layer and following smiths, guilds (curators allocating across strategies), transferable shares, multi-pool strategies, a stablecoin version on StablePair's fee logic, and an optional protocol cut of royalties.
 
