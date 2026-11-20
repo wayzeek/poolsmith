@@ -7,6 +7,8 @@ export type ReplayStrategy = {
   exitGross: number;
   exitHold: number;
   royalty: number;
+  /** Fees the strategy earned over the week, USDC raw units. */
+  strategyFees?: number;
 };
 
 export type ReplayData = {

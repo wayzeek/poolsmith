@@ -1,6 +1,5 @@
 export const MIN_SLIPPAGE_BPS = 10;
 export const MAX_SLIPPAGE_BPS = 5000;
-export const SLIPPAGE_RULE = "Use a tolerance from 0.1% to 50%. Estimates leave out fees the vault collects first, and zero would almost always revert.";
 
 /** Percent string to whole basis points, or null when it is not a number inside the allowed band. */
 export function slippageBps(input: string): number | null {

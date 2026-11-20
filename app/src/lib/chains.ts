@@ -43,3 +43,8 @@ export const wagmiConfig = createConfig({
   },
   ssr: true,
 });
+
+export const chainById = (id: number) => allChains.find((c) => c.id === id);
+
+/** Block explorer base URL for a chain, or undefined for chains that have none (the local anvil). */
+export const explorerOf = (id: number): string | undefined => chainById(id)?.blockExplorers?.default.url;

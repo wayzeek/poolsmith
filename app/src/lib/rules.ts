@@ -69,12 +69,6 @@ export function charter(r: Rules): string[] {
   return out;
 }
 
-/** One line for lists. */
-export function summary(r: Rules): string {
-  const w = fmtPct(ticksToPct(r.halfWidth));
-  return `±${w}% range, ${fmtPct(r.royaltyE6 / 10_000)}% royalty, ${fmtPct(r.floorShareE6 / 10_000)}% full-range`;
-}
-
 export type Problem = { field: string; message: string };
 
 /** The same bounds the vault enforces, so a bad configuration is caught before a transaction. */

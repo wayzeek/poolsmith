@@ -1,16 +1,10 @@
-"use client";
-
-import { useCallback, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useAccount, useSwitchChain, useWriteContract } from "wagmi";
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError, type Abi, type Address } from "viem";
-import { useDeployment } from "./hooks.ts";
 
 const REVERTS: Record<string, string> = {
   PoolsmithVault_InvalidConfig: "The vault rejected one of the rules. Check the range, trigger and shares, then try again.",
   PoolsmithVault_UnknownStrategy: "That strategy does not exist.",
-  PoolsmithVault_NotSmith: "Only the smith who forged this strategy can do that.",
-  PoolsmithVault_Retired: "This strategy is retired and takes no new deposits. Withdrawals are still open.",
+  PoolsmithVault_NotSmith: "Only the creator of this strategy can do that.",
+  PoolsmithVault_Retired: "The creator stopped new deposits to this strategy. Withdrawals are still open.",
   PoolsmithVault_InsufficientAmount: "The amount is too small to place. Add more ETH and USDC.",
   PoolsmithVault_TooFewShares:
     "The deposit would mint fewer shares than your minimum. Raise the slippage tolerance or deposit a little more.",
@@ -25,7 +19,7 @@ const REVERTS: Record<string, string> = {
 
 export function explain(e: unknown): string {
   if (e instanceof BaseError) {
-    if (e.walk((x) => x instanceof UserRejectedRequestError)) return "You rejected the request in your wallet. Try again when you are ready.";
+    if (e.walk((x) => x instanceof UserRejectedRequestError)) return "You rejected the request in your wallet. Nothing was sent and nothing was spent.";
     const revert = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null;
     const name = revert?.data?.errorName;
     if (name && REVERTS[name]) return REVERTS[name];
@@ -36,14 +30,7 @@ export function explain(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong. Try again.";
 }
 
-export type TxState =
-  | { status: "idle" }
-  | { status: "working"; step: string }
-  | { status: "done"; message: string }
-  | { status: "error"; message: string };
-
 export type Call = {
-  step: string;
   address: Address;
   abi: Abi | readonly unknown[];
   functionName: string;
@@ -51,47 +38,16 @@ export type Call = {
   value?: bigint;
 };
 
-/** Runs calls one after another, waiting for each receipt, then refreshes every query. */
-export function useSend() {
-  const { writeContractAsync } = useWriteContract();
-  const { isConnected, chainId: walletChain } = useAccount();
-  const { switchChainAsync } = useSwitchChain();
-  const { client, chainId } = useDeployment();
-  const queryClient = useQueryClient();
-  const [state, setState] = useState<TxState>({ status: "idle" });
+/** True when the error is the person closing or declining the wallet's request. */
+export function isRejection(e: unknown): boolean {
+  if (e instanceof BaseError && e.walk((x) => x instanceof UserRejectedRequestError)) return true;
+  const code = (e as { code?: number } | null)?.code;
+  if (code === 4001) return true;
+  return e instanceof Error && /user (rejected|denied)|rejected the request/i.test(e.message);
+}
 
-  const run = useCallback(
-    async (calls: Call[], doneMessage: string): Promise<boolean> => {
-      if (!isConnected) {
-        setState({ status: "error", message: "Connect a wallet first." });
-        return false;
-      }
-      try {
-        if (walletChain !== chainId) await switchChainAsync({ chainId });
-        for (const c of calls) {
-          setState({ status: "working", step: c.step });
-          const hash = await writeContractAsync({
-            address: c.address,
-            abi: c.abi as Abi,
-            functionName: c.functionName,
-            args: c.args as readonly unknown[],
-            value: c.value,
-            chainId,
-          });
-          const receipt = await client!.waitForTransactionReceipt({ hash });
-          if (receipt.status !== "success")
-            throw new Error(`${c.step} The transaction was mined but reverted, so nothing changed. Check the amounts and try again.`);
-        }
-        await queryClient.invalidateQueries();
-        setState({ status: "done", message: doneMessage });
-        return true;
-      } catch (e) {
-        setState({ status: "error", message: explain(e) });
-        return false;
-      }
-    },
-    [isConnected, walletChain, chainId, switchChainAsync, writeContractAsync, client, queryClient],
-  );
-
-  return { state, run, reset: () => setState({ status: "idle" }) };
+/** True when waiting for a receipt or a call bundle ran out of patience. The transaction itself may still land. */
+export function isTimeout(e: unknown): boolean {
+  if (e instanceof BaseError && e.walk((x) => /Timeout/i.test((x as Error).name))) return true;
+  return e instanceof Error && /Timeout|timed out/i.test(`${e.name} ${e.message}`);
 }

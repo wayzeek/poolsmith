@@ -29,7 +29,20 @@ const files = { 31337: "local.json", 1301: "unichain-sepolia.json" };
 const out = {};
 for (const [chainId, name] of Object.entries(files)) {
   const p = join(root, "deployments", name);
-  if (existsSync(p)) out[chainId] = JSON.parse(readFileSync(p, "utf8"));
+  if (!existsSync(p)) continue;
+  const dep = JSON.parse(readFileSync(p, "utf8"));
+  // Log queries start at the vault's deployment block, read from Foundry's broadcast record when there is one, so
+  // nodes that cap log ranges are not asked for the whole chain.
+  const run = join(root, "broadcast", chainId === "31337" ? "LocalDemo.s.sol" : "Deploy.s.sol", chainId, "run-latest.json");
+  if (dep.deployBlock === undefined && existsSync(run)) {
+    try {
+      const rec = JSON.parse(readFileSync(run, "utf8"));
+      const tx = rec.transactions?.find((t) => t.contractAddress?.toLowerCase() === dep.vault.toLowerCase());
+      const receipt = rec.receipts?.find((r) => r.transactionHash === tx?.hash);
+      if (receipt?.blockNumber) dep.deployBlock = Number(BigInt(receipt.blockNumber));
+    } catch {}
+  }
+  out[chainId] = dep;
 }
 const gen = join(app, "src", "generated");
 mkdirSync(gen, { recursive: true });

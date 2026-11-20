@@ -1,20 +1,30 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useAccount, usePublicClient } from "wagmi";
+import { erc20Abi } from "viem";
+import { useAccount, useBalance, usePublicClient, useReadContract } from "wagmi";
+import { useTx } from "./tx-provider.tsx";
 import type { Address, PublicClient } from "viem";
 import { defaultChainId, deployments, type Deployment } from "./chains";
-import { loadFees,
+import {
+  loadFees,
   loadAccount,
   loadAllStrategies,
   loadOracle,
   loadPoolSqrtPrice,
-  loadResults,
-  loadRecord,
+  loadFeedUpdatedAt,
+  loadPricesAt,
   loadStrategy,
 } from "./chain-data";
 import { priceFromX96, sqrtFromPriceX96 } from "./liquidity.ts";
 import { looksPushed } from "./pushed.ts";
+import { FRESH_AGE, ROYALTY_GRACE_AGE } from "./oracle.ts";
+import { loadReplay, loadWeeks } from "./replay.ts";
+import { replayFor, type ReplaySummary } from "./replay-match.ts";
+import { positionOf, type Position } from "./position.ts";
+import { strategyAssets } from "./liquidity.ts";
+import { accountKey, loadWorld, type World } from "./world.ts";
+import type { ConfigData } from "./types.ts";
 
 /** The chain the app reads from: the wallet's chain when Poolsmith is deployed there, otherwise the default. */
 export function useDeployment() {
@@ -33,26 +43,6 @@ function useCtx(): Ctx | null {
   return deployment && client ? { chainId, deployment, client } : null;
 }
 
-export function useStrategies() {
-  const ctx = useCtx();
-  return useQuery({
-    queryKey: ["strategies", ctx?.chainId],
-    enabled: !!ctx,
-    refetchInterval: 15_000,
-    queryFn: () => loadAllStrategies(ctx!.client, ctx!.deployment),
-  });
-}
-
-export function useStrategy(id: number) {
-  const ctx = useCtx();
-  return useQuery({
-    queryKey: ["strategy", ctx?.chainId, id],
-    enabled: !!ctx && Number.isInteger(id) && id > 0,
-    refetchInterval: 15_000,
-    queryFn: () => loadStrategy(ctx!.client, ctx!.deployment, id),
-  });
-}
-
 export function useAccountIn(id: number, who: Address | undefined) {
   const ctx = useCtx();
   return useQuery({
@@ -60,27 +50,6 @@ export function useAccountIn(id: number, who: Address | undefined) {
     enabled: !!ctx && !!who,
     refetchInterval: 15_000,
     queryFn: () => loadAccount(ctx!.client, ctx!.deployment, id, who!),
-  });
-}
-
-/** Result against holding per strategy id, from one query shared by every row of the register. */
-export function useResults() {
-  const ctx = useCtx();
-  return useQuery({
-    queryKey: ["results", ctx?.chainId],
-    enabled: !!ctx,
-    refetchInterval: 30_000,
-    queryFn: () => loadResults(ctx!.client, ctx!.deployment),
-  });
-}
-
-export function useRecord(id: number) {
-  const ctx = useCtx();
-  return useQuery({
-    queryKey: ["record", ctx?.chainId, id],
-    enabled: !!ctx && Number.isInteger(id) && id > 0,
-    refetchInterval: 20_000,
-    queryFn: () => loadRecord(ctx!.client, ctx!.deployment, id),
   });
 }
 
@@ -118,7 +87,7 @@ export function useMarket() {
       if (oracle) {
         const price = priceFromX96(oracle.priceX96);
         const sqrtPool = pool ? Number(pool) / 2 ** 96 : sqrtFromPriceX96(oracle.priceX96);
-        const fresh = Number(oracle.age) <= 1_000_000;
+        const fresh = Number(oracle.age) <= FRESH_AGE;
         return {
           price,
           priceX96: oracle.priceX96,
@@ -159,4 +128,134 @@ export function useFirstWithHallmark(hallmark: `0x${string}` | undefined) {
       });
     },
   });
+}
+
+/** The registry: every strategy's headline numbers, from the vault's state and logs. */
+export function useWorld() {
+  const ctx = useCtx();
+  const market = useMarket();
+  return useQuery({
+    queryKey: ["world", ctx?.chainId],
+    enabled: !!ctx && !!market.data,
+    refetchInterval: 15_000,
+    queryFn: () => loadWorld(ctx!.client, ctx!.deployment, ctx!.chainId, market.data!),
+  });
+}
+
+/** When the ETH/USD feed last updated, in unix seconds. */
+export function useFeedUpdatedAt() {
+  const ctx = useCtx();
+  return useQuery({
+    queryKey: ["feed", ctx?.chainId],
+    enabled: !!ctx,
+    refetchInterval: 30_000,
+    queryFn: () => loadFeedUpdatedAt(ctx!.client, ctx!.deployment),
+  });
+}
+
+/** The latest replayed week and its settings. Absent (null data) when no replay results were built. */
+export function useReplay() {
+  return useQuery({
+    queryKey: ["replay"],
+    staleTime: Infinity,
+    queryFn: async () => {
+      const weeks = await loadWeeks();
+      const week = weeks[weeks.length - 1];
+      if (!week) return null;
+      return { week, ...(await loadReplay(week)) };
+    },
+  });
+}
+
+/** Replay figures for a strategy whose rules are exactly those that were replayed. */
+export function useReplayFor(config: ConfigData | undefined): ReplaySummary | null {
+  const replay = useReplay();
+  if (!config || !replay.data) return null;
+  return replayFor(config, replay.data.data, replay.data.settings);
+}
+
+/** The connected wallet's positions across strategies, priced at the oracle. */
+export function usePositions(address: Address | undefined) {
+  const ctx = useCtx();
+  const world = useWorld();
+  const market = useMarket();
+  const w: World | undefined = world.data;
+  return useQuery({
+    queryKey: ["positions", ctx?.chainId, address, world.dataUpdatedAt, market.dataUpdatedAt],
+    enabled: !!ctx && !!address && !!w && !!market.data,
+    queryFn: async () => {
+      const m = market.data!;
+      const out = new Map<number, Position>();
+      const mine = w!.views.filter((v) => w!.holders.get(accountKey(v.id, address!))?.data.shares);
+      await Promise.all(
+        mine.map(async (v) => {
+          const key = accountKey(v.id, address!);
+          const deps = w!.deposits.get(key) ?? [];
+          const prices = await loadPricesAt(ctx!.client, ctx!.deployment, ctx!.chainId, deps.map((d) => d.block), m.price);
+          const pos = positionOf(
+            v.strategy,
+            w!.holders.get(key)!.data,
+            strategyAssets(v.strategy, m.sqrtPool),
+            m.price,
+            deps.map((d) => ({ amount0: Number(d.amount0), amount1: Number(d.amount1), price: prices.get(d.block) ?? m.price })),
+            m.staleness > ROYALTY_GRACE_AGE,
+          );
+          if (pos) out.set(v.id, pos);
+        }),
+      );
+      return out;
+    },
+  });
+}
+
+/** The connected wallet's ETH and USDC balances on the app's chain, in raw units. */
+export function useBalances() {
+  const { address } = useAccount();
+  const { deployment, chainId } = useDeployment();
+  const eth = useBalance({ address, chainId, query: { refetchInterval: 15_000 } });
+  const usdc = useReadContract({
+    address: deployment?.usdc,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    chainId,
+    query: { enabled: !!address && !!deployment, refetchInterval: 15_000 },
+  });
+  return { eth: eth.data?.value, usdc: usdc.data as bigint | undefined };
+}
+
+/** How much USDC the vault may already pull from the wallet. */
+export function useUsdcAllowance() {
+  const { address } = useAccount();
+  const { deployment, chainId } = useDeployment();
+  return useReadContract({
+    address: deployment?.usdc,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: address && deployment ? [address, deployment.vault] : undefined,
+    chainId,
+    query: { enabled: !!address && !!deployment, refetchInterval: 15_000 },
+  });
+}
+
+/**
+ * Whether the connected wallet batches calls atomically (EIP-5792): undefined while it is being asked, so a page does not
+ * show the two-step form first and then switch. A failed ask counts as "no" but is asked again after a few minutes.
+ */
+export function useCanBatch(): boolean | undefined {
+  const { address } = useAccount();
+  const { chainId } = useDeployment();
+  const { canBatch } = useTx();
+  return useQuery({
+    queryKey: ["batch", chainId, address],
+    enabled: !!address,
+    staleTime: 5 * 60_000,
+    queryFn: () => canBatch(chainId),
+  }).data;
+}
+
+/** Dollars per ETH at the oracle (or pool) price, or null before it is read. */
+export function useEthUsd(): number | null {
+  const m = useMarket();
+  return m.data ? m.data.price * 1e12 : null;
 }
