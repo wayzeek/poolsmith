@@ -161,13 +161,15 @@ interface IPoolsmithVault {
     /// @param hallmark Hash of its full configuration
     /// @param isCopy True when the configuration had been registered before
     /// @param config Its fixed rules
+    /// @param name The smith's display name for it; emitted only, never stored or part of the hallmark
     event StrategyForged(
         uint256 indexed strategyId,
         address indexed smith,
         uint256 indexed parent,
         bytes32 hallmark,
         bool isCopy,
-        StrategyConfig config
+        StrategyConfig config,
+        string name
     );
 
     /// @notice A strategy's range was placed or moved
@@ -337,8 +339,9 @@ interface IPoolsmithVault {
     /// @param _config The rules, fixed forever
     /// @param _seed1 USDC seed
     /// @param _parent Strategy this reforges (the caller must be its smith), or 0
+    /// @param _name Display name, emitted in `StrategyForged` only: it is not stored and does not affect the hallmark
     /// @return _strategyId The new strategy's id
-    function forge(StrategyConfig calldata _config, uint256 _seed1, uint256 _parent)
+    function forge(StrategyConfig calldata _config, uint256 _seed1, uint256 _parent, string calldata _name)
         external
         payable
         returns (uint256 _strategyId);

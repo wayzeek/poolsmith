@@ -149,7 +149,7 @@ contract OracleAndRulesTest is IntegrationBase {
         vm.deal(carol, 1 ether);
         vm.prank(carol);
         vm.expectRevert(IPoolsmithVault.PoolsmithVault_InvalidConfig.selector);
-        vault.forge{value: 1 ether}(_c, 3000e6, 0);
+        vault.forge{value: 1 ether}(_c, 3000e6, 0, "Test");
     }
 
     function _earnFees(uint256 _rounds) internal {

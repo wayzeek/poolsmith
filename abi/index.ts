@@ -459,6 +459,11 @@ export const vaultAbi = [
         "name": "_parent",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "_name",
+        "type": "string",
+        "internalType": "string"
       }
     ],
     "outputs": [
@@ -1353,6 +1358,12 @@ export const vaultAbi = [
             "internalType": "uint24"
           }
         ]
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "indexed": false,
+        "internalType": "string"
       }
     ],
     "anonymous": false

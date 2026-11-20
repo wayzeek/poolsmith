@@ -103,7 +103,7 @@ contract LocalDemo is Script {
                 keeperShareE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".keeperShareE6"))),
                 royaltyE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".royaltyE6")))
             });
-            _vault.forge{value: 1 ether}(_c, _price / 100, 0);
+            _vault.forge{value: 1 ether}(_c, _price / 100, 0, vm.parseJsonString(_json, string.concat(_k, ".name")));
         }
         vm.stopBroadcast();
 

@@ -218,7 +218,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     //////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IPoolsmithVault
-    function forge(StrategyConfig calldata _config, uint256 _seed1, uint256 _parent)
+    function forge(StrategyConfig calldata _config, uint256 _seed1, uint256 _parent, string calldata _name)
         external
         payable
         nonReentrant
@@ -244,7 +244,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         _s.hallmark = _hallmark;
         _s.config = _config;
 
-        emit StrategyForged(_strategyId, msg.sender, _parent, _hallmark, _isCopy, _config);
+        emit StrategyForged(_strategyId, msg.sender, _parent, _hallmark, _isCopy, _config, _name);
 
         POOL_MANAGER.unlock(abi.encode(Action.Forge, abi.encode(_strategyId, msg.sender, msg.value, _seed1)));
     }

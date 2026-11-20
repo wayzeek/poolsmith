@@ -121,7 +121,7 @@ abstract contract IntegrationBase is Test {
         usdc.mint(_smith, _usdc);
         vm.startPrank(_smith);
         usdc.approve(address(vault), _usdc);
-        _id = vault.forge{value: _eth}(_c, _usdc, 0);
+        _id = vault.forge{value: _eth}(_c, _usdc, 0, "Test");
         vm.stopPrank();
         bool _known;
         for (uint256 _i; _i < smiths.length; _i++) {

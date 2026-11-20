@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+import {Vm} from "forge-std/Vm.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -46,18 +47,75 @@ contract LifecycleTest is IntegrationBase {
         _assertClaimsMatchBooks();
     }
 
+    function test_forge_nameIsEmittedButNotPartOfTheHallmark() public {
+        IPoolsmithVault.StrategyConfig memory _c = _config(700, 200_000);
+        vm.deal(carol, 1 ether);
+        usdc.mint(carol, 3000e6);
+        vm.startPrank(carol);
+        usdc.approve(address(vault), 3000e6);
+        vm.recordLogs();
+        uint256 _copy = vault.forge{value: 1 ether}(_c, 3000e6, 0, "Another name");
+        vm.stopPrank();
+
+        bytes32 _sig = IPoolsmithVault.StrategyForged.selector;
+        Vm.Log[] memory _logs = vm.getRecordedLogs();
+        bool _found;
+        for (uint256 _i; _i < _logs.length; _i++) {
+            if (_logs[_i].topics[0] != _sig) continue;
+            _found = true;
+            (bytes32 _hallmark, bool _isCopy,, string memory _name) =
+                abi.decode(_logs[_i].data, (bytes32, bool, IPoolsmithVault.StrategyConfig, string));
+            assertEq(_name, "Another name");
+            assertEq(_hallmark, vault.getStrategy(id).hallmark);
+            assertTrue(_isCopy);
+        }
+        assertTrue(_found, "event");
+        // The first strategy was forged under another name, yet the same rules give the same hallmark.
+        assertEq(vault.getStrategy(_copy).hallmark, vault.getStrategy(id).hallmark);
+        assertTrue(vault.getStrategy(_copy).isCopy);
+    }
+
+    /// @notice The name is never stored: forging the same rules under an empty name and under a long one writes the
+    ///         same storage slots, and both succeed
+    function test_forge_nameIsNeverStored() public {
+        IPoolsmithVault.StrategyConfig memory _c = _config(700, 200_000);
+        bytes memory _long = new bytes(4096);
+        for (uint256 _i; _i < _long.length; _i++) {
+            _long[_i] = "a";
+        }
+        bytes32[] memory _emptyWrites = _forgeWrites(_c, "");
+        bytes32[] memory _longWrites = _forgeWrites(_c, string(_long));
+        assertEq(keccak256(abi.encode(_emptyWrites)), keccak256(abi.encode(_longWrites)));
+    }
+
+    function _forgeWrites(IPoolsmithVault.StrategyConfig memory _c, string memory _name)
+        internal
+        returns (bytes32[] memory _writes)
+    {
+        uint256 _snapshot = vm.snapshotState();
+        vm.deal(carol, 1 ether);
+        usdc.mint(carol, 3000e6);
+        vm.startPrank(carol);
+        usdc.approve(address(vault), 3000e6);
+        vm.record();
+        vault.forge{value: 1 ether}(_c, 3000e6, 0, _name);
+        (, _writes) = vm.accesses(address(vault));
+        vm.stopPrank();
+        vm.revertToState(_snapshot);
+    }
+
     function test_reforge_onlyBySmith() public {
         IPoolsmithVault.StrategyConfig memory _c = _config(1000, 100_000);
         vm.deal(carol, 1 ether);
         vm.prank(carol);
         vm.expectRevert(IPoolsmithVault.PoolsmithVault_NotSmith.selector);
-        vault.forge{value: 1 ether}(_c, 3000e6, id);
+        vault.forge{value: 1 ether}(_c, 3000e6, id, "Child");
 
         vm.deal(smith, 1 ether);
         usdc.mint(smith, 3000e6);
         vm.startPrank(smith);
         usdc.approve(address(vault), 3000e6);
-        uint256 _child = vault.forge{value: 1 ether}(_c, 3000e6, id);
+        uint256 _child = vault.forge{value: 1 ether}(_c, 3000e6, id, "Child");
         vm.stopPrank();
         assertEq(vault.getStrategy(_child).parent, id);
     }
