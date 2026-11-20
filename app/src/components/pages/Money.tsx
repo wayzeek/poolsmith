@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAccount, useConnect } from "wagmi";
 import { Hallmark } from "../art";
-import { CreatorCell, Loading, LoadError, M, Stat, StateBlock } from "../ui";
+import { CreatorCell, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
 import { CUT_SHORT, num, sgn, usd } from "@/lib/copy";
 import { useDeployment, usePositions, useWorld } from "@/lib/hooks";
 
@@ -74,7 +74,7 @@ export function Money() {
                 const p = positions.data.get(v.id)!;
                 return (
                   <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategy/${v.id}`)}>
-                    <td><div className="cellflex"><Hallmark seed={v.hallmark} size={32} /><Link className="nm" href={`/strategy/${v.id}`}>{v.name}</Link></div></td>
+                    <td><div className="cellflex"><Hallmark seed={v.hallmark} size={32} /><div><StrategyName view={v} link copyLine /></div></div></td>
                     <td><CreatorCell address={v.smith} /></td>
                     <td className="r"><M>{num(p.putIn)}</M></td>
                     <td className="r"><M>{num(p.have)}</M></td>

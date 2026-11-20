@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { erc20Abi } from "viem";
 import { useAccount, useBalance, usePublicClient, useReadContract } from "wagmi";
@@ -24,6 +25,7 @@ import { replayFor, type ReplaySummary } from "./replay-match.ts";
 import { positionOf, type Position } from "./position.ts";
 import { strategyAssets } from "./liquidity.ts";
 import { accountKey, loadWorld, type World } from "./world.ts";
+import { nameLabels, originalOf, type StrategyView } from "./stats.ts";
 import type { ConfigData } from "./types.ts";
 
 /** The chain the app reads from: the wallet's chain when Poolsmith is deployed there, otherwise the default. */
@@ -258,4 +260,21 @@ export function useCanBatch(): boolean | undefined {
 export function useEthUsd(): number | null {
   const m = useMarket();
   return m.data ? m.data.price * 1e12 : null;
+}
+
+/** Names and copy labels for the strategies in the registry. */
+export function useRegistry() {
+  const views = useWorld().data?.views;
+  return useMemo(() => {
+    const list = views ?? [];
+    const labels = nameLabels(list);
+    return {
+      label: (v: StrategyView) => labels.get(v.id) ?? v.name,
+      /** The strategy this one copies, when it is a copy, with its display name. */
+      original: (v: StrategyView) => {
+        const o = originalOf(list, v);
+        return o ? { id: o.id, label: labels.get(o.id) ?? o.name } : undefined;
+      },
+    };
+  }, [views]);
 }

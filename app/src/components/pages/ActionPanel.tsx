@@ -10,7 +10,7 @@ import { AUDIT, num, trim, usd } from "@/lib/copy";
 import { chainById, defaultChainId } from "@/lib/chains";
 import { fmtPct, fmtSignedPct } from "@/lib/format";
 import { estimateExit } from "@/lib/exit";
-import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, usePositions, useUsdcAllowance, useAccountIn } from "@/lib/hooks";
+import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, usePositions, useRegistry, useUsdcAllowance, useAccountIn } from "@/lib/hooks";
 import { parseEth } from "@/lib/amounts";
 import { ORACLE_DEVIATION } from "@/lib/pushed";
 import { ROYALTY_GRACE_AGE } from "@/lib/oracle";
@@ -68,6 +68,7 @@ function usePrimary() {
 }
 
 export function ActionPanel({ view, initialTab }: { view: StrategyView; initialTab: "deposit" | "withdraw" }) {
+  const reg = useRegistry();
   const [tab, setTab] = useState(initialTab);
   const stale = useStale();
   const { address } = useAccount();
@@ -90,7 +91,7 @@ export function ActionPanel({ view, initialTab }: { view: StrategyView; initialT
     return (
       <>
         {tabs}
-        <p>{retired ? `The creator stopped new deposits to ${view.name}.` : "New deposits are paused until the ETH price source updates."}</p>
+        <p>{retired ? `The creator stopped new deposits to ${reg.label(view)}.` : "New deposits are paused until the ETH price source updates."}</p>
         <p className="muted" style={{ marginTop: "var(--s1)" }}>
           {retired ? "Everyone already in can still withdraw." : "Withdrawals still work."}
         </p>
@@ -250,6 +251,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
 }
 
 function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.ReactNode; stale: boolean }) {
+  const reg = useRegistry();
   const s = view.strategy;
   const { address } = useAccount();
   const { deployment, chainId } = useDeployment();
@@ -268,7 +270,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
     return (
       <>
         {tabs}
-        <p className="muted" style={{ marginBottom: "var(--s3)" }}>Connect your wallet to see what you have in {view.name} and withdraw it.</p>
+        <p className="muted" style={{ marginBottom: "var(--s3)" }}>Connect your wallet to see what you have in {reg.label(view)} and withdraw it.</p>
         {connectBtn}
       </>
     );
@@ -276,7 +278,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
     return (
       <>
         {tabs}
-        <p className="muted">{positions.isLoading ? "Reading your position…" : `You have no money in ${view.name}, so there is nothing to withdraw.`}</p>
+        <p className="muted">{positions.isLoading ? "Reading your position…" : `You have no money in ${reg.label(view)}, so there is nothing to withdraw.`}</p>
       </>
     );
 

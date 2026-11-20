@@ -23,10 +23,10 @@ const Sec = ({ t, children }: { t: string; children: React.ReactNode }) => (
 export function How() {
   const replay = useReplay();
   const ethUsd = useEthUsd() ?? 0;
-  const a = PRESETS.narrow.config;
+  const a = PRESETS.active.config;
   const w = ticksToPct(a.halfWidth);
   const data = replay.data;
-  const rp: ReplaySummary | null = data ? replayFor(PRESETS.narrow.config, data.data, data.settings) : null;
+  const rp: ReplaySummary | null = data ? replayFor(PRESETS.active.config, data.data, data.settings) : null;
   const ex = rp ? exampleSeries(rp) : null;
   const week = data ? replayWeekLabel(data.data.times) : "";
   const move = rp ? (rp.endPrice / rp.startPrice - 1) * 100 : 0;
@@ -55,7 +55,7 @@ export function How() {
           {ethUsd > 0 ? (
             <div style={{ maxWidth: 628, marginTop: "var(--s4)" }}>
               <BandDiagram w={w} t={ticksToPct(a.trigger)} price={ethUsd} width={628} />
-              <p className="note">{PRESETS.narrow.from}&apos;s band: ±{fmtPct(w)}% around the ETH price. The lines mark where it moves back.</p>
+              <p className="note">{PRESETS.active.from}&apos;s band: ±{fmtPct(w)}% around the ETH price. The lines mark where it moves back.</p>
             </div>
           ) : null}
         </section>

@@ -360,3 +360,20 @@ a.nm,.nm{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;
 .creatorcell a,.creatorcell p{white-space:nowrap}
 .shead + .byline{margin:calc(-1*var(--s2)) 0 var(--s3)}
 .wmenu .creatorcell p{white-space:normal;min-width:0}
+
+/* plain controls on Create */
+.plain{margin-bottom:var(--s4)}
+.plain .top{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s2);margin-bottom:var(--s1)}
+.plain .top label{font-size:15px}
+.plain .ends{display:flex;justify-content:space-between;font-size:13px;line-height:18px;color:var(--muted)}
+.plain .exact{display:inline-flex;align-items:baseline;gap:4px;font-size:13px;color:var(--muted)}
+.plain .exact input{width:64px;border:0;border-bottom:1px solid var(--line-strong);background:transparent;text-align:right;font-family:var(--font-mono),ui-monospace,monospace;font-size:13px;padding:0 2px}
+.plain .exact input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.plain .help{font-size:13px;line-height:18px;color:var(--muted);margin-top:4px}
+details.adv{margin:var(--s3) 0 var(--s4)}
+details.adv summary{cursor:pointer;color:var(--muted);font-size:15px;list-style:none}
+details.adv summary::-webkit-details-marker{display:none}
+details.adv summary::before{content:"+ "}
+details.adv[open] summary::before{content:"− "}
+details.adv .inner{margin-top:var(--s3)}
+.weekrows p+p{margin-top:4px}

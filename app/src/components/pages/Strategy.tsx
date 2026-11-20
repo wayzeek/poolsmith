@@ -13,7 +13,7 @@ import { CUT_RULE, perDay, sgn, usd } from "@/lib/copy";
 import { fmtDay } from "@/lib/format";
 import { straightSeries } from "@/lib/dots";
 import { agoText, bandPct, cooldownMinutes, kindOf, triggerPct, whyBand } from "@/lib/meta";
-import { useDeployment, useEthUsd, useFeedUpdatedAt, usePositions, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
+import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import { exampleSeries, shownResult } from "@/lib/results";
 import { fmtPct } from "@/lib/format";
@@ -63,6 +63,8 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
   const s = view.strategy;
   const c = s.config;
   const { address } = useAccount();
+  const reg = useRegistry();
+  const original = reg.original(view);
   const { deployment, chainId } = useDeployment();
   const ethUsd = useEthUsd();
   const feed = useFeedUpdatedAt();
@@ -89,7 +91,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
     const level = Math.abs(gap) < 0.5;
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
-        <DotChart strat={ser.strat} hold={ser.hold} putIn={pos.putIn} name={view.name} width={lw} />
+        <DotChart strat={ser.strat} hold={ser.hold} putIn={pos.putIn} name={reg.label(view)} width={lw} />
         <p className="cap">
           {level ? (
             <b>Level with holding.</b>
@@ -109,7 +111,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
     const gap = hold - have;
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
-        <DotChart {...ex} name={view.name} width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
+        <DotChart {...ex} name={reg.label(view)} width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
         <p className="cap">
           {gap > 0 ? (
             <b>{`${usd(gap)} (${((gap / hold) * 100).toFixed(1)}%) behind holding.`} The creator is paid nothing from this.</b>
@@ -136,8 +138,19 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
             <header className="shead">
               <Hallmark seed={view.hallmark} size={56} />
               <div>
-                <h1>{view.name}</h1>
+                <h1>{reg.label(view)}</h1>
                 <p className="muted" style={{ marginTop: 4 }}>{kindOf(c)}. Immutable: nobody can change it.</p>
+                <p className="muted" style={{ marginTop: 4 }}>
+                  {original ? (
+                    <>
+                      A copy: these exact rules were first registered as <Link className="link" href={`/strategy/${original.id}`}>{original.label}</Link> (strategy {original.id}).
+                    </>
+                  ) : view.strategy.isCopy ? (
+                    "A copy of an earlier strategy."
+                  ) : (
+                    "First to register these rules."
+                  )}
+                </p>
 
               </div>
               <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />

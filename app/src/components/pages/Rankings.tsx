@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Hallmark, Portrait } from "../art";
-import { CreatorCell, Loading, LoadError, M, Row, StateBlock } from "../ui";
+import { CreatorCell, StrategyName, Loading, LoadError, M, Row, StateBlock } from "../ui";
 import { HALLMARK_GLOSS, num, sgn } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { weeksText } from "@/lib/meta";
@@ -55,7 +55,7 @@ export function Rankings() {
               const res = shownResult(v, rp);
               return (
                 <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategy/${v.id}`)}>
-                  <td><div className="cellflex"><Hallmark seed={v.hallmark} size={32} /><Link className="nm" href={`/strategy/${v.id}`}>{v.name}</Link></div></td>
+                  <td><div className="cellflex"><Hallmark seed={v.hallmark} size={32} /><div><StrategyName view={v} link copyLine /></div></div></td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>
                     {rank !== null ? <M>{`${rank}`}</M> : <>Not ranked yet<span className="sub">{weeksText(weeksToGo)} to go</span></>}

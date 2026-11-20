@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { splitNumbers } from "@/lib/mono";
 import { explorerOf } from "@/lib/chains";
 import { shortAddress } from "@/lib/format";
+import { useRegistry } from "@/lib/hooks";
+import type { StrategyView } from "@/lib/stats";
 import { Portrait, StageCanvas } from "./art";
 
 /** Text with its numbers set in Plex Mono, the rest in Plex Sans. */
@@ -187,6 +189,28 @@ export function CreatorCell({ address }: { address: string }) {
       <Portrait address={address} />
       <SmithLink address={address} />
     </div>
+  );
+}
+
+/**
+ * A strategy's name wherever it appears. Names are free text anyone can choose, so the name always comes with what makes
+ * it trustworthy: its id when another strategy looks the same, and, when `copyLine` is set, a plain line saying it copies
+ * another strategy's rules. `href` makes the name a link to the strategy.
+ */
+export function StrategyName({ view, link, copyLine }: { view: StrategyView; link?: boolean; copyLine?: boolean }) {
+  const reg = useRegistry();
+  const original = reg.original(view);
+  return (
+    <>
+      {link ? (
+        <Link className="nm" href={`/strategy/${view.id}`}>
+          {reg.label(view)}
+        </Link>
+      ) : (
+        reg.label(view)
+      )}
+      {copyLine && original ? <span className="sub">Copy of {original.label}</span> : null}
+    </>
   );
 }
 

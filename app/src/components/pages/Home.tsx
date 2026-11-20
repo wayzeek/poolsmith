@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Hallmark, StageCanvas } from "../art";
 import { Spark } from "../DotChart";
-import { CreatorCell, Loading, LoadError, M, StateBlock } from "../ui";
+import { CreatorCell, Loading, LoadError, M, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel, useStale } from "../Shell";
 import { HALLMARK_GLOSS, num, sgn } from "@/lib/copy";
 import { exampleSeries, shownResult, sparkDomain } from "@/lib/results";
@@ -117,9 +117,7 @@ export function Home() {
                     <div className="cellflex">
                       <Hallmark seed={v.hallmark} size={32} />
                       <div>
-                        <Link className="nm" href={`/strategy/${v.id}`}>
-                          {v.name}
-                        </Link>
+                        <StrategyName view={v} link copyLine />
                         <span className="sub" style={{ maxWidth: 360 }}>
                           {kindOf(c)}: {shortOf(c)}
                         </span>

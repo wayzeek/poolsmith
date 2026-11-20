@@ -7,17 +7,18 @@ import { erc20Abi, formatEther, formatUnits, parseEventLogs } from "viem";
 import { useAccount, useConnect, useSwitchChain } from "wagmi";
 import { vaultAbi } from "@poolsmith/abi";
 import { Hallmark, StageCanvas } from "../art";
-import { BandDiagram } from "../DotChart";
-import { useStale } from "../Shell";
+import { WeekPreview } from "../WeekPreview";
+import { replayWeekLabel, useStale } from "../Shell";
 import { HALLMARK_GLOSS, num, sgn, summarySentences, usd } from "@/lib/copy";
 import { chainById, defaultChainId } from "@/lib/chains";
 import { fmtPct } from "@/lib/format";
 import { configTuple, hallmarkOf } from "@/lib/hallmark";
-import { useBalances, useCanBatch, useDeployment, useEthUsd, useFirstWithHallmark, useReplay, useUsdcAllowance, useWorld } from "@/lib/hooks";
+import { useRegistry, useBalances, useCanBatch, useDeployment, useEthUsd, useFirstWithHallmark, useReplay, useUsdcAllowance, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import { parseEth, parseUsdc } from "@/lib/amounts";
 import { editForm, formFromConfig, parseForm, PRESETS, type PresetKey, type RuleKey } from "@/lib/rules-form";
 import { ticksToPct } from "@/lib/rules";
+import { STEPS, bandToStep, floorToStep, frequencyToStep, setBandStep, setFloorStep, setFrequencyStep } from "@/lib/plain-controls";
 import { useTx } from "@/lib/tx-provider";
 
 /**
@@ -26,30 +27,35 @@ import { useTx } from "@/lib/tx-provider";
  */
 const SUGGESTED_SEED_ETH = "0.05";
 
-const FIELDS: { g: string; items: { k: RuleKey; label: string; unit: string; help: string }[] }[] = [
+const FIELDS: { g: string; advanced: boolean; items: { k: RuleKey; label: string; unit: string; help: string }[] }[] = [
   {
-    g: "Where your money earns",
+    g: "Advanced",
+    advanced: true,
     items: [
-      { k: "w", label: "Price band", unit: "% either side", help: "The stretch of prices around today's where your money earns fees." },
       { k: "t", label: "Move back to the price when ETH is", unit: "% off centre", help: "How far ETH drifts from the middle of the band before the strategy re-centres on the current price." },
-    ],
-  },
-  {
-    g: "How often it moves",
-    items: [
       { k: "wait", label: "Wait between moves", unit: "minutes", help: "The shortest gap after one move before the next." },
-      { k: "max", label: "Most moves in a day", unit: "times", help: "A hard daily limit, however much the price moves." },
-    ],
-  },
-  {
-    g: "Safety net and money",
-    items: [
-      { k: "floor", label: "Spread across all prices", unit: "% of the money", help: "Never confined to the band, so the pool keeps working when ETH leaves it." },
       { k: "keeper", label: "Share of fees for gas", unit: "% of fees", help: "Pays back whoever triggers a move. Active ETH uses 0.0006%, Steady ETH 0.0005%: what their moves cost." },
-      { k: "fee", label: "Your cut", unit: "% of gain over holding", help: "What you are paid when a depositor withdraws ahead of holding. Nothing while they are behind." },
     ],
   },
 ];
+
+function PlainSlider({ id, label, left, right, step, valueText, onStep, exact, help, error }: { id: string; label: string; left: string; right: string; step: number; valueText: string; onStep: (v: number) => void; exact: { value: string; unit: string; label: string; onChange: (v: string) => void }; help: string; error?: string }) {
+  return (
+    <div className="plain">
+      <div className="top">
+        <label htmlFor={id}>{label}</label>
+        <span className="exact">
+          <input aria-label={exact.label} inputMode="decimal" autoComplete="off" value={exact.value} onChange={(e) => exact.onChange(e.target.value)} aria-invalid={error ? true : undefined} />
+          {exact.unit}
+        </span>
+      </div>
+      <input id={id} type="range" min={0} max={STEPS} step={1} value={step} aria-valuetext={valueText} onChange={(e) => onStep(Number(e.target.value))} />
+      <div className="ends"><span>{left}</span><span>{right}</span></div>
+      <p className="help">{help}</p>
+      {error ? <p className="msg">{error}</p> : null}
+    </div>
+  );
+}
 
 function Field({ id, label, value, onChange, unit, help, err, warn, text, placeholder }: { id: string; label: string; value: string; onChange: (v: string) => void; unit: string; help?: string; err?: string; warn?: string; text?: boolean; placeholder?: string }) {
   return (
@@ -82,6 +88,7 @@ function Inner() {
   const { switchChain } = useSwitchChain();
   const { deployment, chainId, client, wrongChain } = useDeployment();
   const world = useWorld();
+  const reg = useRegistry();
   const replay = useReplay();
   const ethUsd = useEthUsd() ?? 0;
   const stale = useStale();
@@ -93,8 +100,8 @@ function Inner() {
   const fromId = Number(search.get("from"));
   const parent = world.data?.views.find((v) => v.id === fromId && address && v.smith.toLowerCase() === address.toLowerCase());
   const [step, setStep] = useState(1);
-  const [preset, setPreset] = useState<PresetKey>("narrow");
-  const [form, setForm] = useState(() => formFromConfig(PRESETS.narrow.config));
+  const [preset, setPreset] = useState<PresetKey>("balanced");
+  const [form, setForm] = useState(() => formFromConfig(PRESETS.balanced.config));
   const [seededFrom, setSeededFrom] = useState<number | null>(null);
   const [ack, setAck] = useState(false);
   const [name, setName] = useState("");
@@ -112,6 +119,7 @@ function Inner() {
   }, [parent, seededFrom]);
 
   const parsed = useMemo(() => parseForm(form), [form]);
+  const prices = useMemo(() => replay.data?.data.oracle.map((v) => v / 1e8) ?? [], [replay.data]);
   const ok = parsed.rules !== null;
   const hallmark = parsed.rules ? hallmarkOf(parsed.rules) : null;
   const first = useFirstWithHallmark(hallmark ?? undefined);
@@ -182,8 +190,8 @@ function Inner() {
     setAck(false);
     setSeedEth(SUGGESTED_SEED_ETH);
     setSeedUsdc(null);
-    setPreset("narrow");
-    setForm(formFromConfig(PRESETS.narrow.config));
+    setPreset("balanced");
+    setForm(formFromConfig(PRESETS.balanced.config));
     router.replace("/create");
   };
 
@@ -205,6 +213,10 @@ function Inner() {
     </>
   );
 
+  // Once the registry has the new strategy, its label carries the id if a name clashes, and its copy status shows.
+  const createdView = created && created.id !== null ? world.data?.views.find((v) => v.id === created.id) : undefined;
+  const createdLabel = createdView ? reg.label(createdView) : created?.name;
+  const createdOriginal = createdView ? reg.original(createdView) : undefined;
   if (created)
     return (
       <main id="main">
@@ -214,10 +226,10 @@ function Inner() {
               <div className="cellflex" style={{ alignItems: "flex-start", gap: "var(--s3)" }}>
                 <Hallmark seed={created.hallmark} size={56} />
                 <div>
-                  <h2>{created.name} is live</h2>
-                  <p className="muted" style={{ marginTop: "var(--s1)", maxWidth: 520 }}>It is open for deposits and now appears in the strategies list. The stamp is its hallmark. Its record starts empty.</p>
+                  <h2>{createdLabel} is live</h2>
+                  <p className="muted" style={{ marginTop: "var(--s1)", maxWidth: 520 }}>It is open for deposits and now appears in the strategies list. The stamp is its hallmark. Its record starts empty.{createdOriginal ? ` It is a copy of ${createdOriginal.label}: these exact rules were registered first by that strategy.` : ""}</p>
                   <p style={{ marginTop: "var(--s3)", display: "flex", gap: "var(--s3)", alignItems: "center" }}>
-                    {created.id !== null ? <Link className="btn primary" href={`/strategy/${created.id}`}>View {created.name}</Link> : <Link className="btn primary" href="/">See the strategies</Link>}
+                    {created.id !== null ? <Link className="btn primary" href={`/strategy/${created.id}`}>View {createdLabel}</Link> : <Link className="btn primary" href="/">See the strategies</Link>}
                     <button className="link" onClick={reset}>Create another</button>
                   </p>
                 </div>
@@ -233,16 +245,22 @@ function Inner() {
     const card = (k: PresetKey) => {
       const p = PRESETS[k];
       const sel = preset === k;
-      const rp = replay.data?.data.strategies.find((s) => s.name === p.from)?.result;
+      const rp = p.from ? replay.data?.data.strategies.find((s) => s.name === p.from)?.result : undefined;
       const pct = rp ? (rp.exitGross / rp.exitHold - 1) * 100 : null;
+      const choose = () => {
+        setPreset(k);
+        setForm(formFromConfig(p.config));
+      };
       return (
-        <div key={k} className="preset" role="radio" tabIndex={sel ? 0 : -1} aria-checked={sel} onClick={() => { setPreset(k); setForm(formFromConfig(p.config)); }} onKeyDown={(e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), setPreset(k), setForm(formFromConfig(p.config)))}>
+        <div key={k} className="preset" role="radio" tabIndex={sel ? 0 : -1} aria-checked={sel} onClick={choose} onKeyDown={(e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), choose())}>
           <div className="k"><span className="rdot" /><span className="lead">{p.label}</span></div>
           <div>
             <div className="lead">±{fmtPct(ticksToPct(p.config.halfWidth))}% price band</div>
-            <p className="muted">{k === "narrow" ? "Earns more fees, gives back more when ETH moves a lot." : "Earns fewer fees, copes better when ETH moves a lot."}</p>
+            <p className="muted">{p.line}</p>
             <p className="note" style={{ marginTop: "var(--s1)" }}>
-              The settings of {p.from}: {pct !== null ? `${sgn(pct)}% vs holding in the replayed week, ` : ""}creator&apos;s cut {p.config.royaltyE6 / 10_000}%.
+              {p.from
+                ? `The settings of ${p.from}: ${pct !== null ? `${sgn(pct)}% vs holding in the replayed week, ` : ""}creator's cut ${p.config.royaltyE6 / 10_000}%.`
+                : `Halfway between Calm and Active, with a creator's cut of ${p.config.royaltyE6 / 10_000}%.`}
             </p>
           </div>
         </div>
@@ -254,8 +272,8 @@ function Inner() {
           {head}
           <div className="build">
             <div>
-              <p className="muted" style={{ marginBottom: "var(--s3)", maxWidth: 560 }}>Start from a demo strategy&apos;s settings. The price band is the stretch of prices around today&apos;s where your money earns fees. You can change all seven rules next.</p>
-              <div role="radiogroup" aria-label="Starting point">{card("narrow")}{card("wide")}</div>
+              <p className="muted" style={{ marginBottom: "var(--s3)", maxWidth: 560 }}>Pick how your strategy should behave. All three may move back once a day at most, and you can fine-tune everything on the next step while watching what it would have done last week.</p>
+              <div role="radiogroup" aria-label="Starting point">{(Object.keys(PRESETS) as PresetKey[]).map(card)}</div>
               <div className="bottombar">
                 <button className="btn primary" onClick={() => { setStep(2); window.scrollTo(0, 0); }}>Continue with {PRESETS[preset].label}</button>
                 <span className="note">Nothing is created yet.</span>
@@ -271,39 +289,74 @@ function Inner() {
   }
 
   if (step === 2) {
-    const bad = FIELDS.flatMap((g) => g.items).filter((f) => parsed.errors[f.k]).map((f) => f.label.toLowerCase());
+    const t = parsed.typed;
+    const week = replay.data ? replayWeekLabel(replay.data.data.times) : "";
+    const bad = (Object.keys(parsed.errors) as RuleKey[]).length;
     return (
       <main id="main">
         <div className="wrap">
           {head}
           <div className="build">
             <div>
-              {FIELDS.map((g) => (
-                <div className="group" key={g.g}>
-                  <h2>{g.g}</h2>
-                  {g.items.map((f) => (
-                    <Field key={f.k} id={`f-${f.k}`} label={f.label} value={form.values[f.k]} unit={f.unit} help={f.help} err={parsed.errors[f.k]} warn={f.k === "fee" && feeWarn ? feeWarnTxt : undefined} onChange={(v) => setForm((s) => editForm(s, f.k, v))} />
+              <PlainSlider
+                id="band"
+                label="How wide is the band?"
+                left="Wide and calm"
+                right="Narrow and busy"
+                step={bandToStep(t.w)}
+                valueText={`±${fmtPct(t.w)}%`}
+                onStep={(v) => setForm((f) => setBandStep(f, v))}
+                exact={{ value: form.values.w, unit: "% either side", label: "Band width, percent either side", onChange: (v) => setForm((f) => editForm(f, "w", v)) }}
+                help="The stretch of prices around today's where your money earns fees. A narrow band earns more but needs to move more."
+                error={parsed.errors.w}
+              />
+              <PlainSlider
+                id="often"
+                label="How often may it move?"
+                left="Rarely"
+                right="Often"
+                step={frequencyToStep(t.max)}
+                valueText={`at most ${t.max} a day`}
+                onStep={(v) => setForm((f) => setFrequencyStep(f, v))}
+                exact={{ value: form.values.max, unit: "a day at most", label: "Most moves in a day", onChange: (v) => setForm((f) => editForm(f, "max", v)) }}
+                help={`Moving back re-centres the band on the current price. The wait between moves is one price update (${form.values.wait} minutes now); change it under Advanced.`}
+                error={parsed.errors.max}
+              />
+              <PlainSlider
+                id="spread"
+                label="How much stays spread across all prices?"
+                left="None"
+                right="Lots"
+                step={floorToStep(t.floor)}
+                valueText={`${fmtPct(t.floor)}%`}
+                onStep={(v) => setForm((f) => setFloorStep(f, v))}
+                exact={{ value: form.values.floor, unit: "% of the money", label: "Share spread across all prices, percent", onChange: (v) => setForm((f) => editForm(f, "floor", v)) }}
+                help="A safety net: this share keeps working when ETH leaves the band. The vault needs a little."
+                error={parsed.errors.floor}
+              />
+              <Field id="f-fee" label="Your cut" value={form.values.fee} unit="% of gain over holding" help="What you are paid when a depositor withdraws ahead of holding. Nothing while they are behind." err={parsed.errors.fee} warn={feeWarn ? feeWarnTxt : undefined} onChange={(v) => setForm((f) => editForm(f, "fee", v))} />
+              <details className="adv">
+                <summary>Advanced</summary>
+                <div className="inner">
+                  {FIELDS.filter((g) => g.advanced).flatMap((g) => g.items).map((f) => (
+                    <Field key={f.k} id={`f-${f.k}`} label={f.label} value={form.values[f.k]} unit={f.unit} help={f.help} err={parsed.errors[f.k]} onChange={(v) => setForm((s) => editForm(s, f.k, v))} />
                   ))}
+                  <p className="note">The trigger starts at the band edge and follows the band until you set your own. The wait between moves starts at one price update.</p>
                 </div>
-              ))}
+              </details>
               <div className="bottombar" style={{ marginTop: 0 }}>
                 <button className="btn primary" disabled={!ok} onClick={() => { setStep(3); window.scrollTo(0, 0); }}>Review</button>
                 <button className="btn quiet" onClick={() => setStep(1)}>Back</button>
-                <button className="link note" onClick={() => setForm(formFromConfig(parent ? parent.strategy.config : PRESETS[preset].config))}>Reset to {parent ? parent.name : PRESETS[preset].label}</button>
+                <button className="link note" onClick={() => setForm(formFromConfig(parent ? parent.strategy.config : PRESETS[preset].config))}>Reset to {parent ? reg.label(parent) : PRESETS[preset].label}</button>
               </div>
-              {!ok ? <p className="note" style={{ marginTop: "var(--s2)" }}>To review, fix: {bad.join(", ")}.</p> : null}
+              {!ok ? <p className="note" style={{ marginTop: "var(--s2)" }}>To review, fix the {bad === 1 ? "highlighted field" : "highlighted fields"}.</p> : null}
             </div>
-            <aside className="preview" aria-label="What these rules mean">
+            <aside className="preview" aria-label="What these rules would have done">
               <StageCanvas kind="bench" piece={piece} hammering={forging} stale={stale} />
-              <h2 style={{ marginBottom: "var(--s3)" }}>What this means</h2>
-              {ok && sentences ? (
-                <>
-                  <BandDiagram w={parsed.typed.w} t={parsed.typed.t} price={ethUsd} width={380} />
-                  {sentences.map((x, i) => <p key={i}>{x}</p>)}
-                  {stale ? <p className="note">Prices use the last ETH price before the source went out of date.</p> : null}
-                </>
+              {ok && parsed.rules && replay.data ? (
+                <WeekPreview prices={prices} times={replay.data.data.times} rules={parsed.rules} week={week} />
               ) : (
-                <p className="muted">Fix the highlighted fields and what your rules mean appears here.</p>
+                <p className="muted">{ok ? "The replayed week is not available, so there is nothing to show yet." : "Fix the highlighted fields and what these rules would have done last week appears here."}</p>
               )}
             </aside>
           </div>
@@ -393,7 +446,7 @@ function Inner() {
               <p className="note">{HALLMARK_GLOSS}</p>
             </div>
             {dup ? (
-              <p className="callout"><b>Same rules as {dup.name}.</b> It would carry the same hallmark, marked as a copy, and start with an empty record. Change a rule to make something new.</p>
+              <p className="callout"><b>Same rules as {reg.label(dup)}.</b> It would carry the same hallmark, marked as a copy, and start with an empty record. Change a rule to make something new.</p>
             ) : (
               <p className="callout"><b>New rules.</b> No strategy has this exact set, so yours starts its own record.</p>
             )}

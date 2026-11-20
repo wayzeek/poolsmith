@@ -177,3 +177,45 @@ export function creatorRows(views: StrategyView[]): CreatorRow[] {
 }
 
 export type { Assets };
+
+const sameHash = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The first strategy registered with a hallmark: the lowest id among those that share it. The vault records the same
+ * thing in `firstWithHallmark`; this finds it from the strategies already loaded.
+ */
+export function firstRegistration(views: StrategyView[], hallmark: string): StrategyView | undefined {
+  return views.filter((v) => sameHash(v.hallmark, hallmark)).sort((a, b) => a.id - b.id)[0];
+}
+
+/** The strategy this one copies: the first registration of its rules, when this is not it and the vault marks it a copy. */
+export function originalOf(views: StrategyView[], v: StrategyView): StrategyView | undefined {
+  if (!v.strategy.isCopy) return undefined;
+  const first = firstRegistration(views, v.hallmark);
+  return first && first.id !== v.id ? first : undefined;
+}
+
+/**
+ * How to show a strategy's name. Names are free text that anyone can choose, so two strategies can share one, and one
+ * can imitate another. A name that appears more than once always carries the strategy's id.
+ */
+export function nameLabels(views: StrategyView[]): Map<number, string> {
+  const count = new Map<string, number>();
+  for (const v of views) count.set(nameKey(v.name), (count.get(nameKey(v.name)) ?? 0) + 1);
+  return new Map(views.map((v) => [v.id, (count.get(nameKey(v.name)) ?? 0) > 1 ? `${v.name} · #${v.id}` : v.name]));
+}
+
+/**
+ * What a name looks like to a reader: compatibility-normalised (so full-width and ligature forms match plain ones),
+ * with zero-width, formatting and control characters removed, runs of white space collapsed and case folded. Two names
+ * with the same key look the same on screen. Lookalike letters from other alphabets are not folded; those are caught
+ * by the copy line, which comes from the vault's own `isCopy`, never from a name.
+ */
+export function nameKey(name: string): string {
+  return name
+    .normalize("NFKC")
+    .replace(/[\p{Cf}\p{Cc}]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLowerCase();
+}

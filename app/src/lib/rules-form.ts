@@ -11,7 +11,12 @@ export type RuleKey = (typeof RULE_KEYS)[number];
  * is 264 ticks, which shows as 2.7%, and 2.7% alone would round to 266 ticks and a different hallmark, so the ticks
  * are kept until the creator edits that box.
  */
-export type RuleForm = { values: Record<RuleKey, string>; exact: { w?: number; t?: number } };
+export type RuleForm = {
+  values: Record<RuleKey, string>;
+  exact: { w?: number; t?: number };
+  /** While true the trigger follows the band edge, as in the demo strategies; typing a trigger of its own turns it off. */
+  tFollows: boolean;
+};
 
 const pctText = (ticks: number) => fmtPct(ticksToPct(ticks));
 
@@ -27,15 +32,27 @@ export function formFromConfig(c: ConfigData): RuleForm {
       fee: String(c.royaltyE6 / 10_000),
     },
     exact: { w: c.halfWidth, t: c.trigger },
+    tFollows: c.trigger === c.halfWidth,
   };
 }
 
-/** Editing a box drops that box's exact ticks. */
+/** Editing a box drops that box's exact ticks; a band edit carries the trigger along while it follows the band. */
 export function editForm(f: RuleForm, key: RuleKey, value: string): RuleForm {
   const exact = { ...f.exact };
-  if (key === "w") delete exact.w;
-  if (key === "t") delete exact.t;
-  return { values: { ...f.values, [key]: value }, exact };
+  const values = { ...f.values, [key]: value };
+  let tFollows = f.tFollows;
+  if (key === "w") {
+    delete exact.w;
+    if (tFollows) {
+      values.t = value;
+      delete exact.t;
+    }
+  }
+  if (key === "t") {
+    delete exact.t;
+    tFollows = false;
+  }
+  return { values, exact, tFollows };
 }
 
 /** A decimal typed by a person, with a comma accepted; NaN for empty or not a number. */
@@ -92,17 +109,39 @@ export function parseForm(f: RuleForm): ParsedForm {
   return { typed, errors: {}, rules };
 }
 
-/** The demo strategies' settings (data/replay-2026-11-09-settings.json), the starting points offered on Create. */
+/**
+ * The starting points offered on Create. Calm and Active are the two demo strategies' settings
+ * (data/replay-2026-11-09-settings.json): ±1 week and ±1 day of ETH's typical movement, measured over the 30 days
+ * before the replayed week.
+ *
+ * Balanced sits between them. A band's width grows with the square root of the time it covers, so the middle of ±1 day
+ * and ±1 week is the geometric mean of the two widths, sqrt(264 x 684) = 424.9 ticks, taken as 424, the even number
+ * below (the vault wants multiples of the tick spacing), about 2.6 days of movement. The two settings the demo only
+ * varies to make the strategies differ (the share held across all prices, 10% and 25%, and the creator's cut, 20% and
+ * 10%) take their midpoints, 17.5% and 15%. The keeper share, calibrated at 6 and 5 millionths of fees, takes 6 (5.5
+ * rounds up). The trigger is the band edge, the cooldown the mean Chainlink update interval (2550 s) and the daily
+ * limit one move, as in both demo settings. All three may move once a day at most: the demo's own rule for the daily
+ * limit, the number of band exits a day (volatility squared over the half-width squared, rounded up), is 1 for every one
+ * of these bands, so the presets differ in how far the band reaches, not in how often they are allowed to move.
+ */
 export const PRESETS = {
-  narrow: {
-    label: "Narrow",
-    from: "Active ETH",
-    config: { halfWidth: 264, trigger: 264, cooldown: 2550, maxRebalancesPerDay: 1, floorShareE6: 100000, keeperShareE6: 6, royaltyE6: 200000 } satisfies ConfigData,
-  },
-  wide: {
-    label: "Wide",
+  calm: {
+    label: "Calm",
     from: "Steady ETH",
+    line: "A wide band, so it rarely needs to move back. Earns fewer fees, copes better when ETH moves a lot.",
     config: { halfWidth: 684, trigger: 684, cooldown: 2550, maxRebalancesPerDay: 1, floorShareE6: 250000, keeperShareE6: 5, royaltyE6: 100000 } satisfies ConfigData,
+  },
+  balanced: {
+    label: "Balanced",
+    from: null,
+    line: "In between: a medium band that needs to move back now and then.",
+    config: { halfWidth: 424, trigger: 424, cooldown: 2550, maxRebalancesPerDay: 1, floorShareE6: 175000, keeperShareE6: 6, royaltyE6: 150000 } satisfies ConfigData,
+  },
+  active: {
+    label: "Active",
+    from: "Active ETH",
+    line: "A narrow band that follows the price, so it needs to move back more. Earns more fees, gives back more when ETH moves a lot.",
+    config: { halfWidth: 264, trigger: 264, cooldown: 2550, maxRebalancesPerDay: 1, floorShareE6: 100000, keeperShareE6: 6, royaltyE6: 200000 } satisfies ConfigData,
   },
 } as const;
 export type PresetKey = keyof typeof PRESETS;

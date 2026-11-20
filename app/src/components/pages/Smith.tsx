@@ -8,10 +8,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useAccount } from "wagmi";
 import { vaultAbi } from "@poolsmith/abi";
 import { Hallmark, Portrait } from "../art";
-import { Crumb, Loading, LoadError, M, Row, Stat, StateBlock } from "../ui";
+import { Crumb, StrategyName, Loading, LoadError, M, Row, Stat, StateBlock } from "../ui";
 import { HALLMARK_GLOSS, sgn, usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
-import { useDeployment, useMarket, useReplay, useWorld } from "@/lib/hooks";
+import { useDeployment, useMarket, useRegistry, useReplay, useWorld } from "@/lib/hooks";
 import { replayFor } from "@/lib/replay-match";
 import { shownResult } from "@/lib/results";
 import { creatorRows, MIN_RECORD_WEEKS } from "@/lib/stats";
@@ -35,6 +35,7 @@ export function SmithPage() {
   const params = useParams<{ address: string }>();
   const addr = params.address;
   const world = useWorld();
+  const reg = useRegistry();
   const replay = useReplay();
   const market = useMarket();
   const { address } = useAccount();
@@ -123,7 +124,7 @@ export function SmithPage() {
                       <div className="cellflex">
                         <Hallmark seed={v.hallmark} size={32} />
                         <div>
-                          <Link className="nm" href={`/strategy/${v.id}`}>{v.name}</Link>
+                          <StrategyName view={v} link copyLine />
                           <span className="sub">{closed ? "Closed to new deposits" : "Open for deposits"}</span>
                         </div>
                       </div>
@@ -137,7 +138,7 @@ export function SmithPage() {
                       {own ? (
                         <span style={{ display: "inline-flex", gap: "var(--s3)", alignItems: "center" }}>
                           <Link className="link" href={`/create?from=${v.id}`}>New version</Link>
-                          <button className="btn quiet sm" disabled={closed || pendingKind === "retire"} onClick={() => setConfirm({ id: v.id, name: v.name })}>Stop new deposits</button>
+                          <button className="btn quiet sm" disabled={closed || pendingKind === "retire"} onClick={() => setConfirm({ id: v.id, name: reg.label(v) })}>Stop new deposits</button>
                         </span>
                       ) : null}
                     </td>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MIN_RECORD_WEEKS, WEEK, creatorRows, rankOf, rankStrategies, strategyView, type StrategyView } from "./stats.ts";
+import { MIN_RECORD_WEEKS, WEEK, creatorRows, firstRegistration, nameLabels, originalOf, rankOf, rankStrategies, strategyView, type StrategyView } from "./stats.ts";
 import type { AccountData, StrategyData } from "./types.ts";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
@@ -101,4 +101,32 @@ test("creator ranks come only from records: Apprentice, Journeyman, Master", () 
   assert.equal(rankOf([view(1, 1, 1, 9), view(2, 1, MIN_RECORD_WEEKS, 0.5)]), "Master");
   const c = creatorRows([view(1, 1, 0, null), view(2, 2, MIN_RECORD_WEEKS, 3), view(3, 1, 0, null)]);
   assert.deepEqual(c.map((r) => [r.rank, r.strategies.length, r.earned]), [["Master", 1, 2], ["Apprentice", 2, 4]]);
+});
+
+const reg = (id: number, hallmark: string, isCopy: boolean, name = `S${id}`): StrategyView =>
+  ({ id, hallmark, name, strategy: { isCopy } }) as unknown as StrategyView;
+
+test("the first registration of a hallmark is the lowest id that shares it, and only later ones are copies", () => {
+  const views = [reg(5, "0xAA", true), reg(2, "0xaa", false), reg(3, "0xbb", false), reg(9, "0xAA", true)];
+  assert.equal(firstRegistration(views, "0xaa")?.id, 2);
+  assert.equal(originalOf(views, views[0])?.id, 2);
+  assert.equal(originalOf(views, views[3])?.id, 2);
+  assert.equal(originalOf(views, views[1]), undefined);
+  assert.equal(originalOf(views, views[2]), undefined);
+  assert.equal(firstRegistration(views, "0xcc"), undefined);
+});
+
+test("a name used twice shows the id, spoofing included, and a unique one stays plain", () => {
+  const labels = nameLabels([reg(1, "0x1", false, "Active ETH"), reg(3, "0x2", false, " active eth"), reg(4, "0x3", false, "Steady ETH")]);
+  assert.equal(labels.get(1), "Active ETH · #1");
+  assert.equal(labels.get(3), " active eth · #3");
+  assert.equal(labels.get(4), "Steady ETH");
+});
+
+test("names that look the same share a label: zero-width characters, doubled spaces, full-width forms and case do not hide a clash", () => {
+  const labels = nameLabels([reg(1, "0x1", false, "Active ETH"), reg(2, "0x2", false, "Active\u200B  ETH"), reg(3, "0x3", false, "ＡＣＴＩＶＥ ETH"), reg(4, "0x4", false, "Other")]);
+  assert.match(labels.get(1)!, /#1$/);
+  assert.match(labels.get(2)!, /#2$/);
+  assert.match(labels.get(3)!, /#3$/);
+  assert.equal(labels.get(4), "Other");
 });
