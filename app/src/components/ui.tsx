@@ -204,10 +204,10 @@ export function StrategyName({ view, link, copyLine }: { view: StrategyView; lin
     <>
       {link ? (
         <Link className="nm" href={`/strategy/${view.id}`}>
-          {reg.label(view)}
+          <bdi>{reg.label(view)}</bdi>
         </Link>
       ) : (
-        reg.label(view)
+        <bdi>{reg.label(view)}</bdi>
       )}
       {copyLine && original ? <span className="sub">Copy of {original.label}</span> : null}
     </>

@@ -1,4 +1,5 @@
 "use client";
+import { displayName } from "@/lib/stats";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -171,7 +172,7 @@ function Inner() {
       chainId,
       calls: both ? [approveCall, forgeCall] : [forgeCall],
       pending: both ? "Approving USDC and creating the strategy." : "Creating the strategy.",
-      ok: `${nm} is created and open for deposits.`,
+      ok: `${displayName(nm)} is created and open for deposits.`,
       fail: "Creating the strategy failed. Nothing was created; you paid only the network fee.",
     });
     if (!result) return;
@@ -215,7 +216,7 @@ function Inner() {
 
   // Once the registry has the new strategy, its label carries the id if a name clashes, and its copy status shows.
   const createdView = created && created.id !== null ? world.data?.views.find((v) => v.id === created.id) : undefined;
-  const createdLabel = createdView ? reg.label(createdView) : created?.name;
+  const createdLabel = createdView ? reg.label(createdView) : created ? displayName(created.name) : undefined;
   const createdOriginal = createdView ? reg.original(createdView) : undefined;
   if (created)
     return (

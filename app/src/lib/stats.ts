@@ -202,7 +202,29 @@ export function originalOf(views: StrategyView[], v: StrategyView): StrategyView
 export function nameLabels(views: StrategyView[]): Map<number, string> {
   const count = new Map<string, number>();
   for (const v of views) count.set(nameKey(v.name), (count.get(nameKey(v.name)) ?? 0) + 1);
-  return new Map(views.map((v) => [v.id, (count.get(nameKey(v.name)) ?? 0) > 1 ? `${v.name} · #${v.id}` : v.name]));
+  return new Map(
+    views.map((v) => {
+      const shown = displayName(v.name);
+      // A name that already contains something like "#3" could pass itself off as another strategy's id marker, so it
+      // always gets its real id appended too.
+      const needsId = (count.get(nameKey(v.name)) ?? 0) > 1 || /#\s*\p{Nd}/u.test(shown);
+      return [v.id, needsId ? `${shown} · #${v.id}` : shown];
+    }),
+  );
+}
+
+/**
+ * A name as it is shown: the same clean-up as `nameKey` without the case folding, so formatting and direction
+ * characters can't reorder or hide part of it on screen.
+ */
+export function displayName(name: string): string {
+  const shown = name
+    .normalize("NFKC")
+    .replace(/[\p{Cf}\p{Cc}\p{Co}\p{Cn}\u115F\u1160\u3164\uFFA0\u2800]/gu, "")
+    .replace(/\p{M}{3,}/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return shown || "Unnamed strategy";
 }
 
 /**

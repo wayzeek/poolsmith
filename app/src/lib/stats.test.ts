@@ -119,7 +119,7 @@ test("the first registration of a hallmark is the lowest id that shares it, and 
 test("a name used twice shows the id, spoofing included, and a unique one stays plain", () => {
   const labels = nameLabels([reg(1, "0x1", false, "Active ETH"), reg(3, "0x2", false, " active eth"), reg(4, "0x3", false, "Steady ETH")]);
   assert.equal(labels.get(1), "Active ETH · #1");
-  assert.equal(labels.get(3), " active eth · #3");
+  assert.equal(labels.get(3), "active eth · #3");
   assert.equal(labels.get(4), "Steady ETH");
 });
 
@@ -129,4 +129,11 @@ test("names that look the same share a label: zero-width characters, doubled spa
   assert.match(labels.get(2)!, /#2$/);
   assert.match(labels.get(3)!, /#3$/);
   assert.equal(labels.get(4), "Other");
+});
+
+test("a name that imitates an id marker, or hides direction characters, always shows its real id", () => {
+  const labels = nameLabels([reg(1, "0x1", false, "Active ETH"), reg(5, "0x5", false, "Safe ETH · #1"), reg(6, "0x6", false, "Calm\u202E HTE")]);
+  assert.equal(labels.get(1), "Active ETH");
+  assert.equal(labels.get(5), "Safe ETH · #1 · #5");
+  assert.equal(labels.get(6), "Calm HTE");
 });
