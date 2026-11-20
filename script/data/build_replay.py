@@ -7,10 +7,11 @@ Inputs (data/):
     univ3-usdc-weth-500-<week>.csv.blocks.csv  block timestamps every 1000 blocks, for interpolation
 
 Outputs (data/):
-    replay-<week>.csv            timeline, one event per line in time order: t,kind,a,b,c
+    replay-<week>.csv            timeline, one event per line in time order: t,kind,a,b,c,d
                                  kind 0: Chainlink round, a = ETH/USD answer (8 decimals)
                                  kind 1: mainnet swap, a = 1 if USDC went in (buying ETH) else 0,
-                                         b = amount in (raw), c = mainnet pool liquidity after the swap
+                                         b = amount in (raw), c = mainnet pool liquidity after the swap,
+                                         d = mainnet pool sqrtPriceX96 after the swap (WETH per USDC)
     replay-<week>-settings.json  start time and price, and each strategy setting with how it was derived
 
 Usage: python3 -I script/data/build_replay.py 2026-11-09
@@ -105,28 +106,32 @@ def main():
         (b0, t0), (b1, t1) = stamps[k], stamps[k + 1]
         return t0 + (t1 - t0) * (b - b0) // (b1 - b0)
 
-    events = [(t, 0, rid, a, 0, 0) for t, a, rid in rounds if start <= t < end]
-    swaps = list(csv.DictReader(open(swaps_file)))
+    events = [(t, 0, rid, a, 0, 0, 0) for t, a, rid in rounds if start <= t < end]
+    swaps = sorted(csv.DictReader(open(swaps_file)), key=lambda s: (int(s["block"]), int(s["logIndex"])))
     per_block = {}
     for s in swaps:
         per_block[int(s["block"])] = per_block.get(int(s["block"]), 0) + 1
     seen = {}
-    for s in swaps:
+    last_t = 0
+    for seq, s in enumerate(swaps):
+        b = int(s["block"])
+        # Spread a mainnet block's swaps over its 12 seconds, so Unichain's 1 s blocks do not see them all at once,
+        # and never let time run backwards: swaps must replay in mainnet order, since each carries the price after it.
+        k = seen.get(b, 0)
+        seen[b] = k + 1
+        t = max(block_time(b) + 12 * k // per_block[b], last_t)
+        last_t = t
         usdc, weth = int(s["amountUsdc"]), int(s["amountWeth"])
         usdc_in = usdc > 0
         amount_in = usdc if usdc_in else weth
         if amount_in <= 0:
             continue
-        b = int(s["block"])
-        # Spread a mainnet block's swaps over its 12 seconds, so Unichain's 1 s blocks do not see them all at once.
-        k = seen.get(b, 0)
-        seen[b] = k + 1
-        t = block_time(b) + 12 * k // per_block[b]
-        events.append((t, 1, int(s["logIndex"]), 1 if usdc_in else 0, amount_in, int(s["liquidity"])))
-    events.sort()
+        events.append((t, 1, seq, 1 if usdc_in else 0, amount_in, int(s["liquidity"]), int(s["sqrtPriceX96"])))
+    # Rounds before swaps within a second; swaps in mainnet order (seq); rounds in round order (round id).
+    events.sort(key=lambda e: (e[0], e[1], e[2]))
     with open(os.path.join(ROOT, f"replay-{week}.csv"), "w") as f:
-        for t, kind, _idx, a, b, c in events:
-            f.write(f"{t},{kind},{a},{b},{c}\n")
+        for t, kind, _idx, a, b, c, d in events:
+            f.write(f"{t},{kind},{a},{b},{c},{d}\n")
     with open(os.path.join(ROOT, f"replay-{week}-settings.json"), "w") as f:
         json.dump(settings, f, indent=2)
     print(f"{week}: {len(events)} events, daily vol {daily_vol * 100:.3f}%, cooldown {cooldown}s")

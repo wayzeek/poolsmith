@@ -425,7 +425,8 @@ interface IPoolsmithVault {
 
     /// @notice The oracle's reference price
     /// @return _priceX96 USDC raw units per wei, Q96
-    /// @return _age Seconds since the older of the two feeds updated
+    /// @return _age Staleness of the staler feed, in millionths of its heartbeat: up to 1e6 is fresh, and up to 2e6 a
+    ///         withdrawal may still use the reading to price the royalty
     function oraclePrice() external view returns (uint256 _priceX96, uint256 _age);
 
     /// @notice Hallmark of a configuration

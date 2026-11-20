@@ -819,7 +819,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     /// @notice Reads both feeds and combines them into USDC raw units per wei
     /// @return _priceX96 Price, Q96 (0 when either answer is not positive)
     /// @return _fresh True when both feeds updated within their heartbeat
-    /// @return _age Seconds since the older feed updated, scaled to the ETH/USD heartbeat for the fallback check
+    /// @return _age Staleness of the staler feed, in millionths of its own heartbeat (1e6 = one heartbeat)
     function _readOracle() internal view returns (uint256 _priceX96, bool _fresh, uint256 _age) {
         (int256 _ethUsd, uint256 _ethUpdated) = _readFeed(ETH_USD_FEED);
         (int256 _usdcUsd, uint256 _usdcUpdated) = _readFeed(USDC_USD_FEED);

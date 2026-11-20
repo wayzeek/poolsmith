@@ -14,7 +14,7 @@
       "maxRebalancesPerDay": 1,
       "floorShareE6": 100000,
       "royaltyE6": 200000,
-      "keeperShareE6": 6,
+      "keeperShareE6": 4,
       "why": "range +-1 day of volatility"
     },
     {
@@ -25,7 +25,7 @@
       "maxRebalancesPerDay": 1,
       "floorShareE6": 250000,
       "royaltyE6": 100000,
-      "keeperShareE6": 7,
+      "keeperShareE6": 6,
       "why": "range +-1 week of volatility"
     }
   ],

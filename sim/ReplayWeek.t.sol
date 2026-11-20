@@ -4,6 +4,7 @@ pragma solidity 0.8.26;
 import {Vm} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -13,8 +14,9 @@ import {IntegrationBase} from "../test/integration/IntegrationBase.sol";
 
 /// @notice Replays a real week through Poolsmith (REPLAY_WEEK, the Monday it starts; 2026-11-09 when unset): every Chainlink ETH/USD round, and every
 ///         swap of Uniswap's mainnet USDC/WETH 0.05% pool scaled by the ratio of Poolsmith's active liquidity to that
-///         pool's, so each swap moves Poolsmith's price as much as it moved mainnet's. After each round an
-///         arbitrageur closes any gap beyond the no-arbitrage band, and a keeper pokes whenever a strategy's rules
+///         pool's, so each swap moves Poolsmith's price as much as it moved mainnet's. After every swap an
+///         arbitrageur closes any gap between Poolsmith's price and the market (mainnet's price after that swap)
+///         beyond the no-arbitrage band, and after each Chainlink round a keeper pokes whenever a strategy's rules
 ///         allow. Strategy settings come from data/replay-<week>-settings.json (derived from the 30 days before)
 /// @dev The amounts seeded and deposited do not change the results: flow is scaled to Poolsmith's own liquidity
 contract ReplayWeekTest is IntegrationBase {
@@ -26,6 +28,9 @@ contract ReplayWeekTest is IntegrationBase {
     string internal settings;
     string internal outPath;
     uint256 internal startTime;
+    /// @notice Fee of the mainnet pool the flow comes from (USDC/WETH 0.05%), in millionths. A trader whose all-in price
+    ///         is worse on Poolsmith than on that pool is assumed to trade there instead
+    uint24 internal constant INCUMBENT_FEE = 500;
     /// @notice Unichain base fee seen when simulating the deployment (0.001 gwei)
     uint256 internal constant BASE_FEE = 1_000_001;
 
@@ -46,6 +51,11 @@ contract ReplayWeekTest is IntegrationBase {
     uint256 internal swapsFailed;
     /// @notice Swaps too small to scale to a single unit, or with no mainnet liquidity recorded
     uint256 internal swapsSkipped;
+    /// @notice Swaps that would have paid Poolsmith more than the incumbent's fee, or found Poolsmith's price already
+    ///         past the market's, so went elsewhere
+    uint256 internal swapsRoutedAway;
+    /// @notice Market price before the current swap (mainnet's price after the previous one), Poolsmith orientation
+    uint256 internal lastMarketX96;
     uint256 internal arbsFailed;
     /// @notice Gas of each successful poke, summed per strategy, plus the 21,000 every transaction pays
     uint256[2] internal pokeGas;
@@ -113,10 +123,14 @@ contract ReplayWeekTest is IntegrationBase {
             if (vm.parseUint(_f[1]) == 0) {
                 ethUsd.setAt(int256(vm.parseUint(_f[2])), _t);
                 usdcUsd.setAt(1e8, _t);
-                _arbToBand();
                 _keeper();
             } else {
-                _replaySwap(vm.parseUint(_f[2]) == 1, vm.parseUint(_f[3]), vm.parseUint(_f[4]));
+                // Mainnet's sqrtPriceX96 is WETH per USDC; Poolsmith's is USDC per ETH.
+                uint256 _marketX96 = _marketPriceX96(vm.parseUint(_f[5]));
+                _replaySwap(vm.parseUint(_f[2]) == 1, vm.parseUint(_f[3]), vm.parseUint(_f[4]), _marketX96);
+                lastMarketX96 = _marketX96;
+                // Arbitrageurs keep Poolsmith's pool in line with the market after this swap.
+                _arbToBand(_marketX96);
             }
             _line = vm.readLine(timeline);
         }
@@ -128,28 +142,58 @@ contract ReplayWeekTest is IntegrationBase {
                                 ACTORS
     //////////////////////////////////////////////////////////////*/
 
-    /// @notice One mainnet swap, scaled to Poolsmith's active liquidity
-    function _replaySwap(bool _usdcIn, uint256 _amountIn, uint256 _mainnetLiquidity) internal {
+    /// @notice One mainnet swap, scaled to Poolsmith's active liquidity, filled only while Poolsmith's price is better
+    ///         than where the market ended up after it (mainnet's post-swap price): a router would send the rest
+    ///         elsewhere rather than push through a strategy's range edge into thin floor liquidity
+    function _replaySwap(bool _usdcIn, uint256 _amountIn, uint256 _mainnetLiquidity, uint256 _marketX96) internal {
         uint256 _ours = IPoolManager(address(manager)).getLiquidity(poolId);
         uint256 _scaled = _mainnetLiquidity == 0 ? 0 : _amountIn * _ours / _mainnetLiquidity;
         if (_scaled == 0) {
             swapsSkipped++;
             return;
         }
-        try this.swapExternal(!_usdcIn, _scaled) {
+        // A router compares all-in prices before trading: Poolsmith's price with its fee for this direction (a
+        // seller of ETH pays the bid fee, a buyer the ask fee) against the mainnet pool's price before this swap with
+        // its 5 bps. Fees are taken from the input, so a buyer pays P / (1 - f) and a seller receives P (1 - f).
+        (uint24 _feeSell, uint24 _feeBuy) = hook.getFee();
+        if (lastMarketX96 != 0) {
+            (uint160 _sqrtNow,,,) = IPoolManager(address(manager)).getSlot0(poolId);
+            uint256 _ours = FullMath.mulDiv(_sqrtNow, _sqrtNow, 1 << 96);
+            bool _worse = _usdcIn
+                ? _ours * (1e6 - INCUMBENT_FEE) > lastMarketX96 * (1e6 - _feeBuy)
+                : _ours * (1e6 - _feeSell) < lastMarketX96 * (1e6 - INCUMBENT_FEE);
+            if (_worse) {
+                swapsRoutedAway++;
+                return;
+            }
+        }
+        uint160 _limit = _sqrtFromPrice(_marketX96);
+        (uint160 _current,,,) = IPoolManager(address(manager)).getSlot0(poolId);
+        // Buying ETH raises Poolsmith's price, selling lowers it; if it is already past the market, skip.
+        if (_usdcIn ? _current >= _limit : _current <= _limit) {
+            swapsRoutedAway++;
+            return;
+        }
+        try this.swapExternal3(!_usdcIn, _scaled, _limit) {
             swapsReplayed++;
         } catch {
             swapsFailed++;
         }
     }
 
-    function swapExternal(bool _zeroForOne, uint256 _amount) external {
-        _swap(_zeroForOne, _amount, 0);
+    function swapExternal3(bool _zeroForOne, uint256 _amount, uint160 _limit) external {
+        _swap(_zeroForOne, _amount, _limit);
     }
 
-    /// @notice An arbitrageur trades only while the pool is outside the band, and only back to its edge
-    function _arbToBand() internal {
-        (uint256 _q,) = vault.oraclePrice();
+    /// @notice Market price in Poolsmith's orientation (USDC raw per wei, Q96) from mainnet's sqrtPriceX96
+    function _marketPriceX96(uint256 _mainnetSqrtX96) internal pure returns (uint256) {
+        // price_ours = 1 / price_mainnet = 2^192 / sqrt_m^2, in Q96: 2^288 / sqrt_m^2.
+        return FullMath.mulDiv(1 << 192, 1 << 96, _mainnetSqrtX96 * _mainnetSqrtX96);
+    }
+
+    /// @notice An arbitrageur trades only while the pool is outside the no-arbitrage band around the market price,
+    ///         and only back to its edge
+    function _arbToBand(uint256 _q) internal {
         (uint24 _fSell, uint24 _fBuy) = hook.getFee();
         (uint160 _sqrt,,,) = IPoolManager(address(manager)).getSlot0(poolId);
         uint256 _p = uint256(_sqrt) * _sqrt >> 96;
@@ -258,6 +302,7 @@ contract ReplayWeekTest is IntegrationBase {
         vm.serializeUint(_root, "swapsReplayed", swapsReplayed);
         vm.serializeUint(_root, "swapsFailed", swapsFailed);
         vm.serializeUint(_root, "swapsSkipped", swapsSkipped);
+        vm.serializeUint(_root, "swapsRoutedAway", swapsRoutedAway);
         vm.serializeUint(_root, "arbsFailed", arbsFailed);
         vm.serializeUint(_root, "baseFee", BASE_FEE);
         vm.serializeString(
@@ -265,8 +310,12 @@ contract ReplayWeekTest is IntegrationBase {
             "valueNote",
             "Hourly value is the depositor's share of the strategy's positions, idle funds and keeper budget at the oracle "
             "price, excluding fees earned but not yet collected (collected at each rebalance and at exit) and before "
-            "royalty. Flow is every mainnet swap scaled by liquidity ratio, with no allowance for traders choosing "
-            "another pool on price, so fee income is an upper estimate."
+            "royalty. Flow is every mainnet swap scaled by liquidity ratio; a swap goes through Poolsmith only when its "
+            "all-in price there (price and fee) beats the mainnet pool's just before it, and only until Poolsmith's "
+            "price reaches the market's price after that swap; the rest is counted as routed away. After every swap "
+            "an arbitrageur with no gas cost or competition moves Poolsmith's price back within its fee band of the "
+            "mainnet price; mainnet's own arbitrage swaps are also in the replayed flow, so some arbitrage is counted "
+            "twice. Values are marked at the Chainlink price, which lags the market by up to 0.5%."
         );
         string memory _out;
         uint256[2] memory _bobShareBps;
@@ -306,6 +355,7 @@ contract ReplayWeekTest is IntegrationBase {
         }
         console.log("swaps replayed", swapsReplayed, "failed", swapsFailed);
         console.log("swaps skipped (scaled to zero)", swapsSkipped, "arbitrages failed", arbsFailed);
+        console.log("swaps routed away (fee above 5 bps or price past market)", swapsRoutedAway);
         vm.writeJson(_out, outPath);
     }
 }
