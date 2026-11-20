@@ -34,6 +34,12 @@ contract LocalDemo is Script {
 
     address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
 
+    /// @notice Anvil's well-known test keys for accounts 2 and 3, the demo smiths. Local chains only
+    uint256[2] internal _smithKeys = [
+        0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a,
+        0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6
+    ];
+
     function run() external {
         string memory _json =
             vm.readFile(string.concat("data/replay-", vm.envOr("REPLAY_WEEK", string("2026-11-09")), "-settings.json"));
@@ -90,9 +96,17 @@ contract LocalDemo is Script {
         PoolsmithZapper _zapper = new PoolsmithZapper(_vault, _outside);
         PoolSwapTest _swapRouter = new PoolSwapTest(_manager);
 
-        // The two demo strategies with the replay week's settings.
-        _usdc.approve(address(_vault), type(uint256).max);
+        // Fund the two demo smiths before the deployer's broadcast ends.
         for (uint256 _i; _i < 2; _i++) {
+            _usdc.mint(vm.addr(_smithKeys[_i]), 1_000_000e6);
+        }
+        vm.stopBroadcast();
+
+        // The two demo strategies with the replay week's settings, each forged by its own smith (anvil accounts 2
+        // and 3), as in the design doc's demo where Alice forges Active ETH and Carol forges Steady ETH.
+        for (uint256 _i; _i < 2; _i++) {
+            vm.startBroadcast(_smithKeys[_i]);
+            _usdc.approve(address(_vault), type(uint256).max);
             string memory _k = string.concat(".strategies[", vm.toString(_i), "]");
             IPoolsmithVault.StrategyConfig memory _c = IPoolsmithVault.StrategyConfig({
                 halfWidth: int24(int256(vm.parseJsonUint(_json, string.concat(_k, ".halfWidth")))),
@@ -104,8 +118,8 @@ contract LocalDemo is Script {
                 royaltyE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".royaltyE6")))
             });
             _vault.forge{value: 1 ether}(_c, _price / 100, 0, vm.parseJsonString(_json, string.concat(_k, ".name")));
+            vm.stopBroadcast();
         }
-        vm.stopBroadcast();
 
         string memory _o = "deployments";
         vm.serializeUint(_o, "chainId", block.chainid);

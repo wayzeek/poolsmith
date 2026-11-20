@@ -73,7 +73,7 @@ forge script script/LocalDemo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast 
 pnpm app                                   # http://localhost:3000
 ```
 
-The mock feeds go stale 24 hours after deployment, after which rebalances and deposits revert, so redeploy on a fresh anvil for a later session. The replay page reads the results in `out-sim/`, so run the replay first if you want it filled. The keeper runs with `RPC_URL`, `PRIVATE_KEY` and `VAULT` set: `pnpm keeper`.
+The two demo strategies are forged by anvil accounts 2 and 3 (Active ETH and Steady ETH), so import one of those keys into your wallet to see a creator's page. The mock feeds go stale 24 hours after deployment, after which rebalances and deposits revert, so redeploy on a fresh anvil for a later session. The replay page reads the results in `out-sim/`, so run the replay first if you want it filled. The keeper runs with `RPC_URL`, `PRIVATE_KEY` and `VAULT` set: `pnpm keeper`.
 
 To deploy on Unichain Sepolia, `script/Deploy.s.sol` takes a keystore account: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`.
 
