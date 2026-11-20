@@ -1,0 +1,32 @@
+[profile.default]
+src = 'src'
+test = 'test'
+script = 'script'
+out = 'out'
+libs = ['lib']
+solc_version = '0.8.26'
+evm_version = 'cancun'
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+bytecode_hash = 'none'
+fs_permissions = [{ access = 'read', path = './data' }, { access = 'read-write', path = './out-sim' }]
+
+[fuzz]
+runs = 512
+
+[invariant]
+runs = 128
+depth = 64
+fail_on_revert = false
+
+[fmt]
+line_length = 120
+tab_width = 4
+quote_style = 'double'
+
+[lint]
+ignore = ["src/vendor/**", "lib/**"]
+
+[rpc_endpoints]
+unichain_sepolia = "https://sepolia.unichain.org"
