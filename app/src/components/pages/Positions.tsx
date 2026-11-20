@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useAccount, useConnect } from "wagmi";
+import { useConnect } from "wagmi";
+import { useWallet } from "@/lib/wallet";
 import { Hallmark } from "../art";
 import { CreatorCell, Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { useDeployment, usePositions, useWorld } from "@/lib/hooks";
 
 export function Positions() {
-  const { address, isConnected } = useAccount();
+  const { address, isConnected } = useWallet();
   const { connect, connectors } = useConnect();
   const router = useRouter();
   const world = useWorld();
@@ -24,9 +25,7 @@ export function Positions() {
           <StateBlock
             title="Connect your wallet"
             action={<button className="btn primary" style={{ marginTop: "var(--s2)" }} onClick={() => connect({ connector: connectors[0] })}>Connect wallet</button>}
-          >
-            See what you have in each strategy.
-          </StateBlock>
+          />
         </div>
       </main>
     );
@@ -43,7 +42,7 @@ export function Positions() {
           art
           action={<Link className="btn primary" style={{ marginTop: "var(--s2)" }} href="/">Choose a strategy</Link>}
         >
-          {wrongChain ? "Your wallet is on another network. Switch to see your deposits." : "Pick a strategy and deposit."}
+          {wrongChain ? "Your wallet is on another network. Switch to see your deposits." : null}
         </StateBlock>
       );
     else {
@@ -59,8 +58,8 @@ export function Positions() {
           <div className="strip strip4" style={{ marginTop: "var(--s4)" }}>
             <Stat label="Value" big><M>{usd(now)}</M></Stat>
             <Stat label="Put in"><M>{known ? usd(put) : "—"}</M></Stat>
-            <Stat label="Change"><Signed value={known && put > 0 ? (kept / put - 1) * 100 : null} /></Stat>
-            <Stat label="vs holding"><Signed value={hold > 0 ? (kept / hold - 1) * 100 : null} /></Stat>
+            <Stat label="Your money"><Signed value={known && put > 0 ? (kept / put - 1) * 100 : null} /></Stat>
+            <Stat label="vs just holding"><Signed value={hold > 0 ? (kept / hold - 1) * 100 : null} /></Stat>
           </div>
           <table style={{ marginTop: "var(--s4)" }}>
             <thead>
@@ -69,8 +68,8 @@ export function Positions() {
                 <th>Creator</th>
                 <th className="r">Put in</th>
                 <th className="r">Value</th>
-                <th className="r">Change</th>
-                <th className="r">vs holding</th>
+                <th className="r">Your money</th>
+                <th className="r">vs just holding</th>
                 <th className="r"></th>
               </tr>
             </thead>

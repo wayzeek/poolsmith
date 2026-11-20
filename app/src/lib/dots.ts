@@ -125,3 +125,23 @@ export function bandModel(w: number, t: number | null, price: number, width: num
   const triggerRows = t && Math.abs(t - w) > 1e-9 && t < span ? [rowOf(price * (1 + t / 100)), rowOf(price * (1 - t / 100))] : [];
   return { cols, rows, path, c1, upperRow: rowOf(price * (1 + w / 100)), lowerRow: rowOf(price * (1 - w / 100)), triggerRows, nowRow: rowOf(price), lo, hi };
 }
+
+/**
+ * Places labels at their wanted heights without overlap and inside [min, max]: sorted, pushed down to keep `gap` between
+ * them, then pushed back up from the bottom if the last one runs past `max`. An item may carry `h`, extra height below
+ * its y (a two-line block), which the next label also clears. Items keep their other fields.
+ *
+ * Precondition: everything fits, that is `sum(gap + h) - gap <= max - min` (n labels need (n-1)*gap plus the extra
+ * heights). If the chart is shorter than that, the top label rises above `min` rather than any two overlapping.
+ */
+export function placeLabels<T extends { y: number; h?: number }>(items: T[], gap: number, min: number, max: number): T[] {
+  const h = (i: T) => i.h ?? 0;
+  const out = items.map((i) => ({ ...i, y: Math.min(max - h(i), Math.max(min, i.y)) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < out.length; i++) if (out[i].y < out[i - 1].y + h(out[i - 1]) + gap) out[i].y = out[i - 1].y + h(out[i - 1]) + gap;
+  const last = out[out.length - 1];
+  if (last && last.y + h(last) > max) {
+    last.y = max - h(last);
+    for (let i = out.length - 2; i >= 0; i--) if (out[i].y > out[i + 1].y - h(out[i]) - gap) out[i].y = out[i + 1].y - h(out[i]) - gap;
+  }
+  return out;
+}

@@ -52,3 +52,15 @@ export function fmtDuration(seconds: number): string {
 export function fmtDay(unix: number): string {
   return new Date(unix * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 }
+
+/** A wait as it is shown: whole minutes from one minute up ("46 min"), seconds below. The exact seconds stay underneath. */
+export function cooldownText(seconds: number): string {
+  return seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${seconds} s`;
+}
+
+/** The wait in whole minutes, for the forge box. The exact seconds are kept in the form until the box is edited. */
+export const cooldownMinutes = (seconds: number) => {
+  const s = Math.max(0, seconds);
+  // Below a minute a whole-minute display would round to "0", which reads as no wait: show one decimal instead.
+  return s >= 60 || s === 0 ? String(Math.round(s / 60)) : String(Math.max(0.1, Math.round(s / 6) / 10));
+};

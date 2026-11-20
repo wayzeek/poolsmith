@@ -3,18 +3,19 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { useAccount } from "wagmi";
+import { useWallet } from "@/lib/wallet";
 import { ActionPanel } from "./ActionPanel";
 import { Hallmark, PieceSprite, Portrait } from "../art";
 import { BandDiagram, BandPicture, DotChart } from "../DotChart";
 import { BadgeList } from "../Badges";
+import { ReplayWeeks } from "../ReplayWeeks";
 import { strategyBadges } from "@/lib/badges";
 import { AddressLink, Crumb, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel } from "../Shell";
 import { CUT_RULE, usd } from "@/lib/copy";
-import { fmtDay } from "@/lib/format";
+import { cooldownText, fmtDay } from "@/lib/format";
 import { straightSeries } from "@/lib/dots";
-import { agoText, bandPct, cooldownMinutes, kindOf, triggerPct, whyBand } from "@/lib/meta";
+import { agoText, bandPct, kindOf, triggerPct, whyBand } from "@/lib/meta";
 import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import { exampleSeries, shownChange, shownResult } from "@/lib/results";
@@ -34,9 +35,7 @@ function NotFound() {
     <main id="main">
       <div className="wrap">
         <Crumb href="/">← Strategies</Crumb>
-        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/">See all strategies</Link>}>
-          Wrong link, or never created.
-        </StateBlock>
+        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/">See all strategies</Link>} />
       </div>
     </main>
   );
@@ -65,7 +64,7 @@ function Inner() {
 function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["data"]>["views"][number]; tab: "deposit" | "withdraw" }) {
   const s = view.strategy;
   const c = s.config;
-  const { address } = useAccount();
+  const { address } = useWallet();
   const reg = useRegistry();
   const original = reg.original(view);
   const { deployment, chainId } = useDeployment();
@@ -86,30 +85,24 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
   const lw = 628;
   const feedAge = feed.data ? Math.floor(Date.now() / 1000) - feed.data : null;
 
-  const gapText = (gap: number, base: number) => (Math.abs(gap) < 0.5 ? "Level with holding" : gap > 0 ? `${usd(gap)} behind holding (${((gap / base) * 100).toFixed(1)}%)` : `${usd(-gap)} ahead of holding`);
   let chart: React.ReactNode;
   if (pos) {
     const ser = straightSeries({ putIn: pos.putIn, hold: pos.hold, have: pos.have }, 120);
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
         <DotChart strat={ser.strat} hold={ser.hold} putIn={pos.putIn} name="You" width={lw} />
-        <p className="cap"><b>{gapText(pos.hold - pos.have, pos.hold)}</b></p>
-        <p className="note">Two points: when you put in, and now.</p>
       </figure>
     );
   } else if (replay) {
     const ex = exampleSeries(replay);
-    const hold = ex.hold[ex.hold.length - 1];
-    const have = ex.strat[ex.strat.length - 1];
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
         <DotChart {...ex} name="Strategy" width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
-        <p className="cap"><b>{gapText(hold - have, hold)}</b></p>
-        <p className="note">Replay of {week}: a $1,000 example, not live results.</p>
+        <p className="note">Replay of {week}, a $1,000 example.</p>
       </figure>
     );
   } else {
-    chart = <p className="muted">No record yet. A chart appears after the first week.</p>;
+    chart = <p className="muted">No record yet.</p>;
   }
 
   const replayTag = shown?.source === "replay" ? " (replay)" : "";
@@ -143,24 +136,24 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
               <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />
             </header>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
-            <p className="note cap6">This strategy</p>
             <div className="strip strip6">
-              <Stat label={`Change${replayTag}`}><Signed value={change?.pct ?? null} /></Stat>
-              <Stat label={`vs holding${replayTag}`} big><Signed value={shown?.pct ?? null} /></Stat>
+              <Stat label={`Your money${replayTag}`}><Signed value={change?.pct ?? null} /></Stat>
+              <Stat label={`vs just holding${replayTag}`} big><Signed value={shown?.pct ?? null} /></Stat>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
               <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
               <Stat label="Cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
             </div>
             <div style={{ marginTop: "var(--s4)" }}>{chart}</div>
+            {replay ? <ReplayWeeks replay={replay} /> : null}
             {pos ? (
               <section className="sec">
-                <h2>Your money</h2>
+                <h2>Your position</h2>
                 <div className="strip" style={{ marginTop: "var(--s3)" }}>
                   <Stat label="Put in"><M>{pos.putInKnown ? usd(pos.putIn) : "—"}</M></Stat>
-                  <Stat label="Value"><M>{usd(pos.have)}</M></Stat>
-                  <Stat label="Change"><Signed value={pos.changePct} /></Stat>
-                  <Stat label="vs holding"><Signed value={pos.resultPct} /></Stat>
+                  <Stat label="Worth now"><M>{usd(pos.have)}</M></Stat>
+                  <Stat label="Your money"><Signed value={pos.changePct} /></Stat>
+                  <Stat label="vs just holding"><Signed value={pos.resultPct} /></Stat>
                   <Stat label="Cut now"><M>{usd(pos.cutNow, 2)}</M></Stat>
                 </div>
               </section>
@@ -171,7 +164,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
               <div className="rows" style={{ marginTop: "var(--s2)" }}>
                 <Row k="Band"><M>{`${usd(band.low)} to ${usd(band.high)}`}</M> <span className="note">{bandLabel(c.halfWidth)}</span></Row>
                 <Row k="Move back at">{`${fmtPct(t)}% off centre`}</Row>
-                <Row k="Wait">{`${cooldownMinutes(c.cooldown)} minutes`}</Row>
+                <Row k="Wait">{cooldownText(c.cooldown)}</Row>
                 <Row k="Moves per day">{`${c.maxRebalancesPerDay} at most`}</Row>
                 <Row k="Safety share">{`${fmtPct(c.floorShareE6 / 10_000)}% across all prices`}</Row>
               </div>

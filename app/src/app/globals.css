@@ -482,7 +482,7 @@ td.r .inl{margin-left:6px}
 .howbody .visual{margin-top:var(--s3)}
 .howbody h3.grp{font-size:13px;line-height:18px;color:var(--muted);margin:var(--s3) 0 var(--s1)}
 .risks{margin:var(--s2) 0 0;padding-left:var(--s3);display:grid;gap:var(--s1)}
-table.mini{margin-top:var(--s3);max-width:520px}
+table.weeks{margin-top:var(--s3);max-width:520px}
 .canvasless{display:none}
 canvas.px2{width:calc(var(--w)*2px)!important;height:calc(var(--h)*2px)!important}
 .walletrows{display:grid;gap:4px;max-width:360px;margin-top:var(--s2)}
@@ -493,8 +493,7 @@ canvas.px2{width:calc(var(--w)*2px)!important;height:calc(var(--h)*2px)!importan
 /* forge: one page, controls left, forge panel right */
 fieldset.forgeleft{border:0;padding:0;margin:0;min-width:0}
 fieldset.forgeleft.locked{opacity:.55;pointer-events:none}
-.build.forge .preview{top:80px;padding-bottom:var(--s2)}
-@media (min-width:901px){.build.forge .preview{max-height:calc(100vh - 100px);overflow:auto}}
+.build.forge .preview{position:static;padding-bottom:var(--s2)}
 .forgesum{list-style:none;padding:0;margin:var(--s2) 0 0;display:grid;gap:4px;font-size:15px}
 .forgesum li.hm{display:flex;gap:8px;align-items:center;color:var(--muted)}
 
@@ -504,3 +503,6 @@ fieldset.forgeleft.locked{opacity:.55;pointer-events:none}
 .howscene canvas{display:block;width:100%;height:auto;image-rendering:pixelated;image-rendering:crisp-edges}
 .captions{display:grid;grid-template-columns:36% 31% 33%;margin-top:var(--s1);font-size:15px;line-height:22px;color:var(--ink)}
 .captions span:nth-child(3){padding-left:0}
+.catch{margin-top:var(--s3);max-width:560px}
+table.weeks tr.total td{border-top:1px solid var(--line-strong)}
+td .cellflex>div{white-space:nowrap}

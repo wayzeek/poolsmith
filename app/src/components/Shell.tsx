@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useAccount, useConnect, useSwitchChain } from "wagmi";
+import { useConnect, useSwitchChain } from "wagmi";
+import { useWallet } from "@/lib/wallet";
 import { MiniSmith, Portrait } from "./art";
 import { ChainMark, WithSigns } from "./ui";
 import { chainById, defaultChainId, deployedChains, explorerOf } from "@/lib/chains";
@@ -48,7 +49,7 @@ const Chevron = () => (
 
 /** A small chain picker: the current network's mark and a chevron. The menu lists the supported networks. */
 function NetworkPicker() {
-  const { isConnected } = useAccount();
+  const { isConnected } = useWallet();
   const { chainId, wrongChain } = useDeployment();
   const { switchChain } = useSwitchChain();
   const [open, setOpen] = useState(false);
@@ -107,7 +108,7 @@ function NetworkPicker() {
 
 export function Header() {
   const pathname = usePathname();
-  const { address, isConnected } = useAccount();
+  const { address, isConnected } = useWallet();
   const { connect, connectors, error: connectError, reset } = useConnect();
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [pathname]);

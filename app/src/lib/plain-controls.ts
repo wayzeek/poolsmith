@@ -3,7 +3,7 @@
  * Every end of every scale is derived from the demo strategies or the vault, so none is an invented number.
  */
 import { PRESETS, type RuleForm, editForm } from "./rules-form.ts";
-import { fmtPct } from "./format.ts";
+import { cooldownMinutes, fmtPct } from "./format.ts";
 import { ticksToPct } from "./rules.ts";
 
 /** Slider steps. A slider is an integer from 0 to this. */
@@ -54,7 +54,8 @@ export function setBandTicks(f: RuleForm, halfWidth: number): RuleForm {
 
 /** Sets how often it may move: the daily limit, with the wait between moves at its one rule, a price update. */
 export function setFrequencyStep(f: RuleForm, step: number): RuleForm {
-  return editForm(editForm(f, "max", String(stepToFrequency(step))), "wait", text(COOLDOWN_SECONDS / 60, 4));
+  const next = editForm(editForm(f, "max", String(stepToFrequency(step))), "wait", cooldownMinutes(COOLDOWN_SECONDS));
+  return { ...next, exact: { ...next.exact, wait: COOLDOWN_SECONDS } };
 }
 
 export function setFloorStep(f: RuleForm, step: number): RuleForm {

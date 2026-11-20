@@ -4,7 +4,7 @@ import { COOLDOWN_SECONDS, MAX_MOVES_PER_DAY, STEPS, floorToStep, frequencyToSte
 import { formFromConfig, parseForm, PRESETS } from "./rules-form.ts";
 
 test("frequency runs from once a day to once per price update, with one rule for the wait", () => {
-  assert.equal(MAX_MOVES_PER_DAY, 33);
+  assert.equal(MAX_MOVES_PER_DAY, 31);
   assert.equal(stepToFrequency(0), 1);
   assert.equal(stepToFrequency(STEPS), MAX_MOVES_PER_DAY);
   assert.equal(frequencyToStep(1), 0);

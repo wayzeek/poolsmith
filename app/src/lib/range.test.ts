@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PRESETS } from "./rules-form.ts";
 import { BAND_MAX_TICKS, BAND_MIN_TICKS, bandLabel, bandPrices, clampHalfWidth, halfWidthAt, percentFrom, sidePct, stepHalfWidth } from "./range.ts";
 
 test("the band is symmetric in ticks around today's price", () => {
@@ -31,7 +32,7 @@ test("percent from today is signed", () => {
 });
 
 test("the limits come from a quarter day and thirty days of ETH movement, and the demo bands sit inside them", () => {
-  assert.ok(BAND_MIN_TICKS < 264 && 684 < BAND_MAX_TICKS);
+  assert.ok(BAND_MIN_TICKS < PRESETS.active.config.halfWidth && PRESETS.calm.config.halfWidth < BAND_MAX_TICKS);
   assert.equal(BAND_MIN_TICKS % 2, 0);
   assert.equal(clampHalfWidth(2), BAND_MIN_TICKS);
   assert.equal(clampHalfWidth(10 ** 6), BAND_MAX_TICKS);

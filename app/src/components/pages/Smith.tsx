@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { formatEther, formatUnits } from "viem";
 import { isAddress } from "viem";
 import { useQuery } from "@tanstack/react-query";
-import { useAccount, useDisconnect } from "wagmi";
+import { useDisconnect } from "wagmi";
+import { useWallet } from "@/lib/wallet";
 import { vaultAbi } from "@poolsmith/abi";
 import { Hallmark, Portrait } from "../art";
 import { BadgeShelf } from "../Badges";
@@ -24,14 +25,12 @@ import { creatorRows, MIN_RECORD_WEEKS } from "@/lib/stats";
 import { useTx } from "@/lib/tx-provider";
 import { usdOf } from "@/lib/position";
 
-function NotFound({ text }: { text: string }) {
+function NotFound() {
   return (
     <main id="main">
       <div className="wrap">
         <Crumb href="/leaderboard">← Leaderboard</Crumb>
-        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/leaderboard">Back to leaderboard</Link>}>
-          {text}
-        </StateBlock>
+        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/leaderboard">Back to leaderboard</Link>} />
       </div>
     </main>
   );
@@ -44,7 +43,7 @@ export function SmithPage() {
   const reg = useRegistry();
   const replay = useReplay();
   const market = useMarket();
-  const { address } = useAccount();
+  const { address } = useWallet();
   const { deployment, client, chainId } = useDeployment();
   const { run, pendingKind } = useTx();
   const [confirm, setConfirm] = useState<{ id: number; name: string } | null>(null);
@@ -61,11 +60,11 @@ export function SmithPage() {
     },
   });
 
-  if (!valid) return <NotFound text="No strategies from this address." />;
+  if (!valid) return <NotFound />;
   if (world.isError) return <main id="main"><div className="wrap"><Crumb href="/leaderboard">← Leaderboard</Crumb><LoadError onRetry={() => void world.refetch()} /></div></main>;
   if (!world.data) return <main id="main"><div className="wrap"><Crumb href="/leaderboard">← Leaderboard</Crumb><Loading what="creator" /></div></main>;
   const row = creatorRows(world.data.views).find((c) => c.address.toLowerCase() === addr.toLowerCase());
-  if (!row && !own) return <NotFound text="No strategies from this address." />;
+  if (!row && !own) return <NotFound />;
 
   const readyUsd = ready.data && market.data ? usdOf(Number(ready.data.r0) * market.data.price + Number(ready.data.r1)) : 0;
   const nothing = !ready.data || (ready.data.r0 === 0n && ready.data.r1 === 0n);
@@ -92,26 +91,23 @@ export function SmithPage() {
     });
 
   const sources = new Map([...badgeSources(row?.strategies ?? [])].map(([k, v]) => [k, v.map((s) => ({ id: s.id }))] as const));
-  const next = !row ? "" : row.rank === "Apprentice" ? `Next rank: a strategy with ${MIN_RECORD_WEEKS} weeks of record (best: ${row.bestWeeks}).` : row.rank === "Journeyman" ? "Next rank: beat holding after the cut." : "Top rank.";
-
   return (
     <main id="main">
       <div className="wrap">
         <Crumb href="/leaderboard">← Leaderboard</Crumb>
-        <div className="cellflex" style={{ gap: "var(--s3)", alignItems: "flex-end" }}>
+        <div className="cellflex" style={{ gap: "var(--s3)", alignItems: "center" }}>
           <Portrait address={addr} size="lg" />
           <h1 className="nn">{shortAddress(addr)}</h1>
         </div>
         {own ? <YourWallet address={addr as `0x${string}`} /> : null}
         {!row ? (
-          <StateBlock title="No strategies yet" action={<Link className="btn primary" style={{ marginTop: "var(--s2)" }} href="/create">Forge a strategy</Link>}>
-            Strategies you forge show up here.
-          </StateBlock>
+          <StateBlock title="No strategies yet" action={<Link className="btn primary" style={{ marginTop: "var(--s2)" }} href="/create">Forge a strategy</Link>} />
         ) : (
         <>
-        <p className="muted" style={{ marginTop: "var(--s1)" }}>{row.rank}. {next}</p>
-        <div className="strip strip3" style={{ marginTop: "var(--s4)" }}>
+        <div className="strip strip4" style={{ marginTop: "var(--s4)" }}>
           <Stat label="Earned" big><M>{usd(row.earned, 2)}</M></Stat>
+          <Stat label="Rank">{row.rank}</Stat>
+          <Stat label="Strategies"><M>{String(row.strategies.length)}</M></Stat>
           {own ? <Stat label="Ready"><M>{usd(readyUsd, 2)}</M></Stat> : null}
         </div>
         {own ? (
@@ -125,7 +121,7 @@ export function SmithPage() {
         <section className="sec">
           <table>
             <thead>
-              <tr><th>Strategy</th><th className="r">Change</th><th className="r">vs holding</th><th className="r">Record</th><th className="r"></th></tr>
+              <tr><th>Strategy</th><th className="r">Your money</th><th className="r">vs just holding</th><th className="r">Record</th><th className="r"></th></tr>
             </thead>
             <tbody>
               {row.strategies.map((v) => {

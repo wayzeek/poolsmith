@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { M, Stat } from "./ui";
-import { PITCH, lineCells, resample, spreadLabels } from "@/lib/dots";
+import { PITCH, lineCells, placeLabels, resample } from "@/lib/dots";
 import { BAND_MAX_TICKS, BAND_MIN_TICKS, bandLabel, bandPrices, clampHalfWidth, halfWidthAt, percentFrom, stepHalfWidth } from "@/lib/range";
 import { priceOfTick, simulateWeek, type PathRules } from "@/lib/week-sim";
 import { fmtPct } from "@/lib/format";
@@ -141,13 +141,17 @@ export function RangePicker({
   const moveCols = sim.moves.map((m) => Math.round((m.index / (scaled.length - 1)) * (cols - 1)));
   const pxRows = view.px.map(rowOf);
 
-  const labels = spreadLabels(
+  // Right-edge labels: the two prices, today's price, and the width pair on a line of its own under today's, laid out
+  // together so none can overlap, whatever the band.
+  const labels = placeLabels(
     [
       { y: yHigh, text: usd(band.high), color: "var(--ink)", key: "high" },
-      { y: yOf(today), text: `Today ${usd(today)}`, color: "var(--accent)", key: "today" },
+      { y: yOf(today), h: 16, text: `Today ${usd(today)}`, color: "var(--accent)", key: "today", sub: bandLabel(rules.halfWidth) },
       { y: yLow, text: usd(band.low), color: "var(--ink)", key: "low" },
     ],
-    18,
+    17,
+    8,
+    H - 6,
   );
 
   const renderHandle = (which: Handle, y: number) => {
@@ -250,17 +254,13 @@ export function RangePicker({
         {labels.map((l) => (
           <text key={l.key} className="nn" x={plotW + 14} y={l.y + 4} fontSize={12} fill={l.color}>
             {l.text}
-            {l.key === "today" ? (
-              <tspan x={plotW + 14} dy={16} fontSize={12} fill="var(--muted)" className="">
-                {bandLabel(rules.halfWidth)}
-              </tspan>
-            ) : null}
+            {"sub" in l && l.sub ? <tspan x={plotW + 14} dy={16} fill="var(--muted)">{l.sub}</tspan> : null}
           </text>
         ))}
         {renderHandle("high", yHigh)}
         {renderHandle("low", yLow)}
       </svg>
-      <p className="note">{week}, scaled to end at today&apos;s price. Blue dots: where it would have moved back. Not a profit estimate.</p>
+      <p className="note">{week}, scaled to end at today&apos;s price. Blue: moves back. Not a profit estimate.</p>
       <div className="strip strip3" style={{ marginTop: "var(--s2)" }}>
         <Stat label="Moves"><M>{`${sim.moves.length} ${sim.moves.length === 1 ? "move" : "moves"}`}</M></Stat>
         <Stat label="In band"><M>{`${Math.round(sim.insideShare * 100)}%`}</M></Stat>

@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BadgeShelf } from "../Badges";
 import { BandPicture, DotChart } from "../DotChart";
-import { Row, Signed, Stat } from "../ui";
+import { ReplayWeeks } from "../ReplayWeeks";
+import { Row, Signed } from "../ui";
 import { Hallmark, HowSceneCanvas } from "../art";
 import { replayWeekLabel } from "../Shell";
 import { BADGES } from "@/lib/badges";
 import { usd } from "@/lib/copy";
 import { fmtDay, fmtPct } from "@/lib/format";
-import { cooldownMinutes } from "@/lib/meta";
+import { cooldownText } from "@/lib/format";
 import { useEthUsd, useReplay } from "@/lib/hooks";
 import { exampleSeries } from "@/lib/results";
 import { bandLabel, bandPrices } from "@/lib/range";
@@ -92,22 +93,19 @@ export function How() {
             </section>
             <section id="result">
               <h2>Did it work?</h2>
-              <p>Compare with doing nothing. {rp ? `$1,000 on ${fmtDay(rp.times[0])}, replayed over the week:` : ""}</p>
+              <p>Compare with doing nothing. {rp ? `$1,000 on ${fmtDay(rp.times[0])}, replayed:` : ""}</p>
               {ex && rp ? (
                 <div className="visual">
                   <DotChart {...ex} name="Strategy" width={520} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
-                  <div className="strip strip3" style={{ marginTop: "var(--s2)" }}>
-                    <Stat label="Change"><Signed value={rp.changePct} /></Stat>
-                    <Stat label="vs holding"><Signed value={rp.resultPct} /></Stat>
-                  </div>
-                  <p className="note">Replay of {week}, not live results.</p>
+                  <ReplayWeeks replay={rp} />
+                  <p className="note">Replay of {week}.</p>
                 </div>
               ) : null}
             </section>
             <section id="paid">
               <h2>When the creator is paid</h2>
               <p>Only from your gain over holding, when you withdraw, after any earlier shortfall is made back.</p>
-              <table className="mini">
+              <table className="weeks">
                 <thead><tr><th>You withdraw</th><th className="r">Counts as gain</th><th className="r">Creator gets</th></tr></thead>
                 <tbody>
                   <tr><td>$50 behind holding</td><td className="r"><span className="n">$0</span></td><td className="r"><span className="n">$0</span></td></tr>
@@ -118,7 +116,6 @@ export function How() {
             </section>
             <section id="rules">
               <h2>The rules</h2>
-              <p>A creator sets seven rules once. Shown here with Active&apos;s values.</p>
               <h3 className="grp">Where it earns</h3>
               <div className="rows">
                 <Row k="Band">{ethUsd > 0 ? <span className="n">{`${usd(band.low)} to ${usd(band.high)}`}</span> : null} <span className="note">{bandLabel(a.halfWidth)}</span></Row>
@@ -127,7 +124,7 @@ export function How() {
               <h3 className="grp">How it moves</h3>
               <div className="rows">
                 <Row k="Move back at"><span className="n">{`${fmtPct(ticksToPct(a.trigger))}%`}</span> <span className="note">off centre</span></Row>
-                <Row k="Wait"><span className="n">{`${cooldownMinutes(a.cooldown)} min`}</span> <span className="note">between moves</span></Row>
+                <Row k="Wait"><span className="n">{cooldownText(a.cooldown)}</span> <span className="note">between moves</span></Row>
                 <Row k="Moves per day"><span className="n">{a.maxRebalancesPerDay}</span> <span className="note">at most</span></Row>
               </div>
               <h3 className="grp">Who&apos;s paid</h3>
@@ -159,7 +156,7 @@ export function How() {
             </section>
             <section id="leaderboard">
               <h2>Leaderboard</h2>
-              <p>Ranked by vs holding once a strategy has {MIN_RECORD_WEEKS} weeks of record. One week can be luck.</p>
+              <p>Ranked by vs just holding once a strategy has {MIN_RECORD_WEEKS} weeks of record. One week can be luck.</p>
               <p style={{ marginTop: "var(--s3)", display: "flex", gap: "var(--s3)", alignItems: "center" }}>
                 <Link className="btn primary" href="/">Choose a strategy</Link>
                 <Link className="link" href="/leaderboard">See the leaderboard</Link>

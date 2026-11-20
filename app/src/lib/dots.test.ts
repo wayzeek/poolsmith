@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bandModel, chartModel, lineCells, resample, spreadLabels, straightSeries } from "./dots.ts";
+import { placeLabels, bandModel, chartModel, lineCells, resample, spreadLabels, straightSeries } from "./dots.ts";
 
 test("resample keeps both ends", () => {
   assert.deepEqual(resample([0, 10], 3), [0, 5, 10]);
@@ -41,4 +41,27 @@ test("the band diagram puts the upper edge above the price and adds trigger rows
 test("a flat line is not stretched into a slope by rounding noise", () => {
   const m = chartModel({ hold: [2119, 2119], strat: [2119, 2118.9999], putIn: 2119 }, { width: 300, height: 120, labels: true, ticks: true });
   assert.ok(Math.max(...m.stratRows) - Math.min(...m.stratRows) <= 1);
+});
+
+test("labels never overlap and stay inside the chart, even when they all want the same row", () => {
+  const out = placeLabels([{ y: 100 }, { y: 100 }, { y: 100 }, { y: 100 }], 16, 10, 120);
+  assert.ok(out.every((o, i) => i === 0 || o.y - out[i - 1].y >= 16));
+  assert.ok(out[0].y >= 10 && out[3].y <= 120);
+  const low = placeLabels([{ y: 118 }, { y: 120 }, { y: 125 }], 16, 10, 120);
+  assert.ok(low[2].y <= 120 && low[1].y <= low[2].y - 16);
+});
+
+test("a two-line block stays whole when the low price sits just under today", () => {
+  // yLow is 6px below today: the block (today plus the width line, h 16) must not be split by the low label.
+  const out = placeLabels([{ y: 100, h: 16, k: "today" }, { y: 106, k: "low" }, { y: 60, k: "high" }], 17, 8, 258);
+  const today = out.find((o) => o.k === "today")!;
+  const low = out.find((o) => o.k === "low")!;
+  assert.ok(low.y >= today.y + 16 + 17, "low clears the whole block");
+  assert.ok(out.find((o) => o.k === "high")!.y <= today.y - 17);
+});
+
+test("top-heavy labels are pushed down from min and keep their gaps", () => {
+  const out = placeLabels([{ y: 0 }, { y: 2 }, { y: 4 }, { y: 6 }], 17, 8, 258);
+  assert.equal(out[0].y, 8);
+  assert.ok(out.every((o, i) => i === 0 || o.y - out[i - 1].y >= 17));
 });

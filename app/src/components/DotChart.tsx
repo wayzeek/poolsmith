@@ -1,7 +1,7 @@
 "use client";
 
 import { usd as usdFmt } from "@/lib/copy";
-import { bandModel, chartModel, lineCells, PITCH, resample, spreadLabels } from "@/lib/dots";
+import { bandModel, chartModel, lineCells, PITCH, placeLabels, resample, spreadLabels } from "@/lib/dots";
 
 const GREY = "#8b8d99"; // holding dots: #b9bac2 darkened for contrast
 
@@ -110,7 +110,8 @@ export function BandDiagram({ w, t, price, width = 480, halfWidth }: { w: number
  * band as two dotted lines across the whole width and light dots between them. A picture, not a control.
  */
 export function BandPicture({ prices, today, halfWidth, width = 520, height = 150 }: { prices: number[]; today: number; halfWidth: number; width?: number; height?: number }) {
-  const margin = 84;
+  // Room for the widest right-hand label, "Today $2,376" in 12px mono, plus its offset.
+  const margin = 128;
   const cols = Math.floor((width - margin) / PITCH);
   const rows = Math.floor(height / PITCH);
   const end = prices[prices.length - 1];
@@ -132,13 +133,15 @@ export function BandPicture({ prices, today, halfWidth, width = 520, height = 15
   for (let c = 0; c < cols; c++) line.push(dot(c, rh, 1.4, `h${c}`, "var(--ink)", 0.9), dot(c, rl, 1.4, `l${c}`, "var(--ink)", 0.9));
   const path = lineCells(px.map(rowOf)).map((d, i) => dot(d.col, d.row, 1.6, `p${i}`));
   const tr = rowOf(today);
-  const labels = spreadLabels(
+  const labels = placeLabels(
     [
       { y: rh * PITCH, text: usdp(highP), color: "var(--ink)", k: "h" },
       { y: tr * PITCH, text: `Today ${usdp(today)}`, color: "var(--accent)", k: "t" },
       { y: rl * PITCH, text: usdp(lowP), color: "var(--ink)", k: "l" },
     ],
     16,
+    8,
+    height - 6,
   );
   return (
     <svg className="dots" width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Price band from ${usdp(lowP)} to ${usdp(highP)} around ETH at ${usdp(today)}`} style={{ maxWidth: width }}>

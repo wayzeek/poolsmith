@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { erc20Abi, formatEther, formatUnits } from "viem";
-import { useAccount, useConnect, useSwitchChain } from "wagmi";
+import { useConnect, useSwitchChain } from "wagmi";
+import { useWallet } from "@/lib/wallet";
 import { vaultAbi } from "@poolsmith/abi";
 import { ETH_ICON, M, USDC_ICON } from "../ui";
 import { useStale } from "../Shell";
@@ -50,7 +51,7 @@ function PriceProtection({ slip, setSlip }: { slip: string; setSlip: (v: string)
 }
 
 function usePrimary() {
-  const { isConnected } = useAccount();
+  const { isConnected } = useWallet();
   const { wrongChain } = useDeployment();
   const { connect, connectors } = useConnect();
   const { switchChain } = useSwitchChain();
@@ -70,7 +71,7 @@ function usePrimary() {
 export function ActionPanel({ view, initialTab }: { view: StrategyView; initialTab: "deposit" | "withdraw" }) {
   const [tab, setTab] = useState(initialTab);
   const stale = useStale();
-  const { address } = useAccount();
+  const { address } = useWallet();
   const positions = usePositions(address);
   const p = positions.data?.get(view.id) ?? null;
   const retired = view.status === "retired";
@@ -219,7 +220,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
           <span className="chip">{USDC_ICON}USDC</span>
         </div>
         <div className="br">
-          <span className="note">Matched to your ETH, so both count</span>
+          <span className="note">Matched to your ETH</span>
           {isConnected ? (
             <span className="note">
               Balance <span className="nn">{bal.usdc !== undefined ? num(Number(formatUnits(bal.usdc, 6)), 2) : "…"}</span>
@@ -249,7 +250,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
 
 function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.ReactNode; stale: boolean }) {
   const s = view.strategy;
-  const { address } = useAccount();
+  const { address } = useWallet();
   const { deployment, chainId } = useDeployment();
   const { isConnected, wrongChain, connectBtn, switchBtn } = usePrimary();
   const market = useMarket();

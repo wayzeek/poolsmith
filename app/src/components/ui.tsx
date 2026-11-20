@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { splitNumbers } from "@/lib/mono";
 import { explorerOf } from "@/lib/chains";
 import { shortAddress } from "@/lib/format";
+import { tokenSet } from "@/lib/token";
 import { useRegistry } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
 import { Portrait, StageCanvas } from "./art";
@@ -195,17 +196,61 @@ const USDC_MARK = [
   "................",
   "................",
 ];
-function pixelToken(layers: string[][]) {
+const ETH_S = [
+  "....#g....",
+  "....#g....",
+  "...##gg...",
+  "...##gg...",
+  "..###ggg..",
+  "...##gg...",
+  "..#....g..",
+  "...##gg...",
+  "....#g....",
+  "..........",
+];
+const USDC_SC = [
+  "..bbbbbb..",
+  ".bbbbbbbb.",
+  "bbbbbbbbbb",
+  "bbbbbbbbbb",
+  "bbbbbbbbbb",
+  "bbbbbbbbbb",
+  "bbbbbbbbbb",
+  "bbbbbbbbbb",
+  ".bbbbbbbb.",
+  "..bbbbbb..",
+];
+const USDC_SW = [
+  "..........",
+  "....ww....",
+  "...wwww...",
+  "...ww.....",
+  "...wwww...",
+  ".....ww...",
+  "...wwww...",
+  "....ww....",
+  "..........",
+  "..........",
+];
+
+/**
+ * A token mark. It picks the pixel set by size so a caller cannot render either one at a fractional scale: at 24px and
+ * below it uses the 10 by 10 set at exactly 20px (2x); above that it uses the 16 by 16 set at a whole multiple (32 or 48).
+ */
+export function TokenIcon({ token, size = 20 }: { token: "ETH" | "USDC"; size?: number }) {
+  const { grid, px } = tokenSet(size);
+  const small = grid === 10;
+  const layers = small ? (token === "ETH" ? [ETH_S] : [USDC_SC, USDC_SW]) : token === "ETH" ? [ETH_GRID] : [USDC_COIN, USDC_MARK];
   return (
-    <svg className="tok" width="20" height="20" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
-      {layers.flatMap((grid, l) =>
-        grid.flatMap((row, y) => [...row].map((c, x) => (TOKEN_COLOURS[c] ? <rect key={`${l}-${x}-${y}`} x={x} y={y} width="1" height="1" fill={TOKEN_COLOURS[c]} /> : null))),
+    <svg className="tok" width={px} height={px} viewBox={`0 0 ${grid} ${grid}`} shapeRendering="crispEdges" aria-hidden="true">
+      {layers.flatMap((g, l) =>
+        g.flatMap((row, y) => [...row].map((c, x) => (TOKEN_COLOURS[c] ? <rect key={`${l}-${x}-${y}`} x={x} y={y} width="1" height="1" fill={TOKEN_COLOURS[c]} /> : null))),
       )}
     </svg>
   );
 }
-export const ETH_ICON = pixelToken([ETH_GRID]);
-export const USDC_ICON = pixelToken([USDC_COIN, USDC_MARK]);
+export const ETH_ICON = <TokenIcon token="ETH" />;
+export const USDC_ICON = <TokenIcon token="USDC" />;
 
 /*
  * Network marks on an 8 by 8 pixel grid. Unichain's mark uses its brand pink (#f50db4), the same kind of recognisability

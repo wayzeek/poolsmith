@@ -32,14 +32,14 @@ export function percentFrom(today: number, price: number): number {
 
 /**
  * The picker's limits, the same ones the band slider had: a quarter of a day of ETH movement at the narrow end and thirty
- * days at the wide end. ETH's typical daily movement over the 30 days before the replayed week
- * (data/replay-2026-11-09-settings.json) is 2.67%, and a band of N days is that times the square root of N, which is how
+ * days at the wide end. ETH's typical daily movement over the 30 days before the replay run
+ * (data/replay-run-2026-10-26-settings.json) is 2.38%, and a band of N days is that times the square root of N, which is how
  * the demo bands were set (Active is one day, Calm is one week). Thirty days is the window that volatility is measured
  * over, so a wider band says more than the measurement can back; a quarter day is tighter than Active, where a band
  * stops being worth moving. The vault accepts any width, so these only keep the picker useful, and typed values outside
  * them are refused with a message, never silently changed.
  */
-export const DAILY_VOLATILITY = 0.026718645732168665;
+export const DAILY_VOLATILITY = 0.02376928723318284;
 const ticksForDays = (days: number) => Math.round(((DAILY_VOLATILITY * Math.sqrt(days)) / LN_TICK) / TICK_SPACING) * TICK_SPACING;
 export const BAND_MIN_TICKS = ticksForDays(0.25);
 export const BAND_MAX_TICKS = ticksForDays(30);

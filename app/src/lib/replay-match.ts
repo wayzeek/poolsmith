@@ -2,7 +2,12 @@ import type { ConfigData } from "./types.ts";
 import type { ReplayData, ReplaySettings } from "./replay.ts";
 
 /** What a replayed week says about one strategy, in the shape the pages draw. */
+/** One replayed week of a run: what ETH did, what the money did, and the result against holding. */
+export type ReplayWeek = { start: number; ethMovePct: number; changePct: number; resultPct: number };
+
 export type ReplaySummary = {
+  /** Per-week figures when the replay is a multi-week run (empty for a single week). */
+  weeks: ReplayWeek[];
   name: string;
   /** Result vs holding at the end of the week, after fees, as a percentage. */
   resultPct: number;
@@ -39,11 +44,21 @@ export function replayFor(config: ConfigData, data: ReplayData, settings: Replay
   if (!set) return null;
   const r = data.strategies.find((s) => s.name === set.name)?.result;
   if (!r || r.exitHold <= 0) return null;
+  const run = data.summary?.strategies[set.name];
+  const weeks: ReplayWeek[] = run
+    ? run.weeks.map((w, i) => ({
+        start: data.summary!.weekStarts[i],
+        ethMovePct: (data.summary!.ethPrice[i + 1] / data.summary!.ethPrice[i] - 1) * 100,
+        changePct: w.moneyChangePct,
+        resultPct: w.vsHoldingPct,
+      }))
+    : [];
   return {
+    weeks,
     name: set.name,
-    resultPct: (r.exitGross / r.exitHold - 1) * 100,
-    changePct: (r.value[r.value.length - 1] / r.value[0] - 1) * 100,
-    fees: (r.strategyFees ?? 0) / 1e6,
+    resultPct: run ? run.total.vsHoldingPct : (r.exitGross / r.exitHold - 1) * 100,
+    changePct: run ? run.total.moneyChangePct : (r.value[r.value.length - 1] / r.value[0] - 1) * 100,
+    fees: run ? run.total.fees : (r.strategyFees ?? 0) / 1e6,
     rebalances: r.rebalances,
     value: r.value,
     hold: r.hold,

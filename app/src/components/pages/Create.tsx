@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { erc20Abi, formatEther, formatUnits, parseEventLogs } from "viem";
-import { useAccount, useConnect, useSwitchChain } from "wagmi";
+import { useConnect, useSwitchChain } from "wagmi";
+import { useWallet } from "@/lib/wallet";
 import { vaultAbi } from "@poolsmith/abi";
 import { Hallmark, StageCanvas } from "../art";
 import { RangePicker } from "../RangePicker";
@@ -31,12 +32,12 @@ import { useTx } from "@/lib/tx-provider";
  */
 const SUGGESTED_SEED_ETH = "0.05";
 
-const FIELDS: { items: { k: RuleKey; label: string; unit: string; help: string }[] }[] = [
+const FIELDS: { items: { k: RuleKey; label: string; unit: string; help?: string }[] }[] = [
   {
     items: [
-      { k: "t", label: "Move back at", unit: "% off centre", help: "Starts at the band edge." },
-      { k: "wait", label: "Wait", unit: "minutes", help: "Starts at one price update." },
-      { k: "keeper", label: "Gas share", unit: "% of fees", help: "Pays whoever triggers a move." },
+      { k: "t", label: "Move back at", unit: "% off centre" },
+      { k: "wait", label: "Wait", unit: "minutes" },
+      { k: "keeper", label: "Gas share", unit: "% of fees" },
     ],
   },
 ];
@@ -84,7 +85,7 @@ export function CreatePage() {
 function Inner() {
   const search = useSearchParams();
   const router = useRouter();
-  const { address, isConnected } = useAccount();
+  const { address, isConnected } = useWallet();
   const { connect, connectors } = useConnect();
   const { switchChain } = useSwitchChain();
   const { deployment, chainId, wrongChain } = useDeployment();

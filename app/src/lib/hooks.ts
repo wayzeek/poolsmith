@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { erc20Abi } from "viem";
-import { useAccount, useBalance, usePublicClient, useReadContract } from "wagmi";
+import { useBalance, usePublicClient, useReadContract } from "wagmi";
+import { useWallet } from "./wallet";
 import { useTx } from "./tx-provider.tsx";
 import type { Address, PublicClient } from "viem";
 import { defaultChainId, deployments, type Deployment } from "./chains";
@@ -19,7 +20,7 @@ import {
 import { priceFromX96, sqrtFromPriceX96 } from "./liquidity.ts";
 import { looksPushed } from "./pushed.ts";
 import { FRESH_AGE, ROYALTY_GRACE_AGE } from "./oracle.ts";
-import { loadReplay, loadWeeks } from "./replay.ts";
+import { loadLatest, loadReplay } from "./replay.ts";
 import { replayFor, type ReplaySummary } from "./replay-match.ts";
 import { positionOf, type Position } from "./position.ts";
 import { strategyAssets } from "./liquidity.ts";
@@ -29,7 +30,7 @@ import type { ConfigData } from "./types.ts";
 
 /** The chain the app reads from: the wallet's chain when Poolsmith is deployed there, otherwise the default. */
 export function useDeployment() {
-  const { chainId: walletChain, isConnected } = useAccount();
+  const { chainId: walletChain, isConnected } = useWallet();
   const supported = walletChain !== undefined && deployments[walletChain] !== undefined;
   const picked = usePreferredChain();
   const chainId = supported ? walletChain! : picked !== undefined && deployments[picked] ? picked : defaultChainId;
@@ -161,8 +162,7 @@ export function useReplay() {
     queryKey: ["replay"],
     staleTime: Infinity,
     queryFn: async () => {
-      const weeks = await loadWeeks();
-      const week = weeks[weeks.length - 1];
+      const week = await loadLatest();
       if (!week) return null;
       return { week, ...(await loadReplay(week)) };
     },
@@ -212,7 +212,7 @@ export function usePositions(address: Address | undefined) {
 
 /** The connected wallet's ETH and USDC balances on the app's chain, in raw units. */
 export function useBalances() {
-  const { address } = useAccount();
+  const { address } = useWallet();
   const { deployment, chainId } = useDeployment();
   const eth = useBalance({ address, chainId, query: { refetchInterval: 15_000 } });
   const usdc = useReadContract({
@@ -228,7 +228,7 @@ export function useBalances() {
 
 /** How much USDC the vault may already pull from the wallet. */
 export function useUsdcAllowance() {
-  const { address } = useAccount();
+  const { address } = useWallet();
   const { deployment, chainId } = useDeployment();
   return useReadContract({
     address: deployment?.usdc,
@@ -245,7 +245,7 @@ export function useUsdcAllowance() {
  * show the two-step form first and then switch. A failed ask counts as "no" but is asked again after a few minutes.
  */
 export function useCanBatch(): boolean | undefined {
-  const { address } = useAccount();
+  const { address } = useWallet();
   const { chainId } = useDeployment();
   const { canBatch } = useTx();
   return useQuery({

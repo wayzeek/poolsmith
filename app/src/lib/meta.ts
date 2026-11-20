@@ -24,7 +24,6 @@ export function whyBand(replayName: string | undefined): string {
 }
 
 /** Seconds as minutes for the "apart or more" sentence: 2550 s is 42.5 minutes. */
-export const cooldownMinutes = (seconds: number) => String(parseFloat((seconds / 60).toFixed(2)));
 
 /** Whole weeks of record to a label: "1 week", "2 weeks". */
 export const weeksText = (n: number) => `${n} ${n === 1 ? "week" : "weeks"}`;
@@ -34,6 +33,6 @@ export function agoText(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 90) return "under a minute";
   if (s < 3600) return `${Math.round(s / 60)} minutes`;
-  if (s < 172800) return `${Math.round(s / 3600)} hours`;
+  if (s < 172800) return Math.round(s / 3600) === 1 ? "1 hour" : `${Math.round(s / 3600)} hours`;
   return `${Math.round(s / 86400)} days`;
 }

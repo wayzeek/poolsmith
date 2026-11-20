@@ -72,7 +72,6 @@ export function Home() {
   const rp = replay.data;
   const week = rp ? replayWeekLabel(rp.data.times) : null;
   const matched = rows.filter((r) => r.rp);
-  const move = rp ? (rp.data.oracle[rp.data.oracle.length - 1] / rp.data.oracle[0] - 1) * 100 : 0;
 
   let body;
   if (world.isLoading || (!world.data && !world.isError)) body = <Loading what="strategies" />;
@@ -87,9 +86,7 @@ export function Home() {
             Forge a strategy
           </Link>
         }
-      >
-        Nobody has created a strategy on this pool. You can be the first.
-      </StateBlock>
+      />
     );
   else
     body = (
@@ -103,8 +100,8 @@ export function Home() {
               {head("tvl", "Deposited", "r")}
               {head("fees7d", "7-day fees", "r")}
               {head("depositors", "Depositors", "r")}
-              {head("change", "Change", "r")}
-              {head("result", "vs holding", "r")}
+              {head("change", "Your money", "r")}
+              {head("result", "vs just holding", "r")}
               {head("cut", "Cut", "r")}
             </tr>
           </thead>
@@ -140,7 +137,7 @@ export function Home() {
         </table>
         {week && matched.length > 0 ? (
           <p className="note" style={{ marginTop: "var(--s2)" }}>
-            Change is what your money did. vs holding compares it with just keeping the tokens. Blue: strategy. Grey: holding. Replay of {week}, when ETH {move < 0 ? "fell" : "rose"} {Math.abs(move).toFixed(1)}%.
+            Blue: strategy. Grey: holding. Replay of {week}.
           </p>
         ) : null}
       </>
@@ -153,20 +150,7 @@ export function Home() {
           <h1 className="display">Put ETH and USDC to work under rules nobody can change.</h1>
           <StageCanvas kind="home" piece={heroPiece} scale={4} stale={stale} />
         </div>
-        <div className="intro">
-          <div>
-            <h3>How you earn</h3>
-            <p className="muted">Swap fees go to everyone in the pool.</p>
-          </div>
-          <div>
-            <h3>The catch</h3>
-            <p className="muted">You could end up with less than if you'd just kept your ETH and USDC.</p>
-          </div>
-          <div>
-            <h3>Why it&apos;s fair</h3>
-            <p className="muted">Creators are paid only if you end up ahead.</p>
-          </div>
-        </div>
+        <p className="catch">You could end up with less than if you&apos;d just kept your ETH and USDC.</p>
         <section className="sec" id="strategies">
           {body}
         </section>

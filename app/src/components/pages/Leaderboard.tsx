@@ -33,7 +33,6 @@ export function Leaderboard() {
     return [...ranks, ...rest];
   }, [views, replay.data]);
   const creators = useMemo(() => (views ? creatorRows(views) : []), [views]);
-  const rankedCount = ranked.filter((r) => r.rank !== null).length;
   const colsCreators = (
     <colgroup>
       <col style={{ width: "30%" }} /><col style={{ width: "22%" }} /><col style={{ width: "20%" }} /><col style={{ width: "16%" }} /><col style={{ width: "12%" }} />
@@ -51,19 +50,15 @@ export function Leaderboard() {
   else if (views.length === 0)
     body = (
       <StateBlock title="Nothing to rank" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/create">Forge a strategy</Link>}>
-        The leaderboard starts with the first strategy.
       </StateBlock>
     );
   else if (tab === "strategies")
     body = (
       <>
-        <p className="muted" style={{ marginBottom: "var(--s3)" }}>
-          {rankedCount === 0 ? `Nothing is ranked yet: a strategy needs ${MIN_RECORD_WEEKS} weeks of record. Listed by vs holding.` : `Ranked by vs holding after ${MIN_RECORD_WEEKS} weeks of record.`}
-        </p>
         <table style={{ tableLayout: "fixed" }}>
           {cols}
           <thead>
-            <tr><th>Strategy</th><th>Creator</th><th>Rank</th><th className="r">Change</th><th className="r">vs holding</th><th className="r">Cut</th></tr>
+            <tr><th>Strategy</th><th>Creator</th><th title="Ranked by vs just holding after 3 weeks of record. Others are listed by vs just holding.">Rank</th><th className="r">Your money</th><th className="r">vs just holding</th><th className="r">Cut</th></tr>
           </thead>
           <tbody>
             {ranked.map(({ view: v, rank, weeksToGo }) => {
@@ -74,7 +69,7 @@ export function Leaderboard() {
                   <td><div className="cellflex" style={{ gap: "var(--s1)" }}><Hallmark seed={v.hallmark} size={24} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>
-                    {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted" title={`${weeksText(weeksToGo)} to go`}>Not ranked</span>}
+                    {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{weeksText(weeksToGo)} to go</span>}
                   </td>
                   <td className="r"><Signed value={shownChange(v, rp)?.pct ?? null} /></td>
                   <td className="r">
@@ -92,7 +87,6 @@ export function Leaderboard() {
   else
     body = (
       <>
-        <p className="muted" style={{ marginBottom: "var(--s3)" }}>Ranks come from strategy records, never votes.</p>
         <table style={{ tableLayout: "fixed" }}>
           {colsCreators}
           <thead>
