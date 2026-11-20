@@ -7,15 +7,14 @@ import { useAccount, useBalance, usePublicClient, useReadContract } from "wagmi"
 import { useTx } from "./tx-provider.tsx";
 import type { Address, PublicClient } from "viem";
 import { defaultChainId, deployments, type Deployment } from "./chains";
+import { usePreferredChain } from "./preferred-chain.ts";
 import {
   loadFees,
   loadAccount,
-  loadAllStrategies,
   loadOracle,
   loadPoolSqrtPrice,
   loadFeedUpdatedAt,
   loadPricesAt,
-  loadStrategy,
 } from "./chain-data";
 import { priceFromX96, sqrtFromPriceX96 } from "./liquidity.ts";
 import { looksPushed } from "./pushed.ts";
@@ -32,7 +31,8 @@ import type { ConfigData } from "./types.ts";
 export function useDeployment() {
   const { chainId: walletChain, isConnected } = useAccount();
   const supported = walletChain !== undefined && deployments[walletChain] !== undefined;
-  const chainId = supported ? walletChain! : defaultChainId;
+  const picked = usePreferredChain();
+  const chainId = supported ? walletChain! : picked !== undefined && deployments[picked] ? picked : defaultChainId;
   const deployment = deployments[chainId] as Deployment | undefined;
   const client = usePublicClient({ chainId }) as PublicClient | undefined;
   return { chainId, deployment, client, isConnected, wrongChain: isConnected && !supported };
@@ -269,11 +269,15 @@ export function useRegistry() {
     const list = views ?? [];
     const labels = nameLabels(list);
     return {
-      label: (v: StrategyView) => labels.get(v.id) ?? `${displayName(v.name)} · #${v.id}`,
+      label: (v: StrategyView) => labels.get(v.id) ?? `${displayName(v.name)} #${v.id}`,
+      /** How many other strategies copy this one's rules. */
+      copiesOf: (v: StrategyView) => list.filter((o) => o.id !== v.id && o.hallmark.toLowerCase() === v.hallmark.toLowerCase()).length,
+      /** The name as shown, without the id, for places that set the id apart. */
+      name: (v: StrategyView) => displayName(v.name),
       /** The strategy this one copies, when it is a copy, with its display name. */
       original: (v: StrategyView) => {
         const o = originalOf(list, v);
-        return o ? { id: o.id, label: labels.get(o.id) ?? `${displayName(o.name)} · #${o.id}` } : undefined;
+        return o ? { id: o.id, label: labels.get(o.id) ?? `${displayName(o.name)} #${o.id}` } : undefined;
       },
     };
   }, [views]);

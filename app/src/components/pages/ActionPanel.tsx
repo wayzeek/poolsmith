@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { erc20Abi, formatEther, formatUnits, parseEther } from "viem";
+import { erc20Abi, formatEther, formatUnits } from "viem";
 import { useAccount, useConnect, useSwitchChain } from "wagmi";
 import { vaultAbi } from "@poolsmith/abi";
 import { ETH_ICON, M, USDC_ICON } from "../ui";
@@ -10,7 +10,7 @@ import { AUDIT, num, trim, usd } from "@/lib/copy";
 import { chainById, defaultChainId } from "@/lib/chains";
 import { fmtPct, fmtSignedPct } from "@/lib/format";
 import { estimateExit } from "@/lib/exit";
-import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, usePositions, useRegistry, useUsdcAllowance, useAccountIn } from "@/lib/hooks";
+import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, usePositions, useUsdcAllowance, useAccountIn } from "@/lib/hooks";
 import { parseEth } from "@/lib/amounts";
 import { ORACLE_DEVIATION } from "@/lib/pushed";
 import { ROYALTY_GRACE_AGE } from "@/lib/oracle";
@@ -41,7 +41,7 @@ function PriceProtection({ slip, setSlip }: { slip: string; setSlip: (v: string)
             ))}
           </div>
           <p className="note" style={{ marginTop: "var(--s1)" }}>
-            If ETH moves by more than this before your transaction goes through, it is cancelled instead of going through at a worse price.
+            Cancels the transaction if ETH moves more than this first.
           </p>
         </div>
       ) : null}
@@ -68,7 +68,6 @@ function usePrimary() {
 }
 
 export function ActionPanel({ view, initialTab }: { view: StrategyView; initialTab: "deposit" | "withdraw" }) {
-  const reg = useRegistry();
   const [tab, setTab] = useState(initialTab);
   const stale = useStale();
   const { address } = useAccount();
@@ -91,10 +90,8 @@ export function ActionPanel({ view, initialTab }: { view: StrategyView; initialT
     return (
       <>
         {tabs}
-        <p>{retired ? `The creator stopped new deposits to ${reg.label(view)}.` : "New deposits are paused until the ETH price source updates."}</p>
-        <p className="muted" style={{ marginTop: "var(--s1)" }}>
-          {retired ? "Everyone already in can still withdraw." : "Withdrawals still work."}
-        </p>
+        <p>{retired ? "Closed to new deposits." : "Deposits are paused until the price feed updates."}</p>
+        <p className="muted" style={{ marginTop: "var(--s1)" }}>Withdrawals still work.</p>
         {p ? (
           <p style={{ marginTop: "var(--s3)" }}>
             <button className="btn quiet block" onClick={() => setTab("withdraw")}>
@@ -111,7 +108,7 @@ function PushedNote({ gap }: { gap: number | null | undefined }) {
   if (gap === null || gap === undefined) return null;
   return (
     <p className="msg" role="alert" style={{ marginBottom: "var(--s2)" }}>
-      The pool price is {fmtSignedPct(gap * 100)} away from the oracle price, more than the oracle can lag ({fmtPct(ORACLE_DEVIATION * 100)}%) plus the pool&apos;s fee, so this is paused. Wait a few blocks for arbitrage to bring it back.
+      Paused: the pool price is {fmtSignedPct(gap * 100)} off the oracle (over {fmtPct(ORACLE_DEVIATION * 100)}). It should settle in a few blocks.
     </p>
   );
 }
@@ -153,7 +150,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
 
   const submitApprove = () =>
     approveCall &&
-    run({ kind: "approve", chainId, calls: [approveCall], pending: "Approving USDC.", ok: "USDC approved. Now you can deposit.", fail: "The approval failed. Nothing was approved; you paid only the network fee." });
+    run({ kind: "approve", chainId, calls: [approveCall], pending: "Approving USDC.", ok: "USDC approved. Now deposit.", fail: "Approval failed." });
   const submitDeposit = () =>
     depositCall &&
     run({
@@ -162,7 +159,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
       calls: anyApprove && approveCall ? [approveCall, depositCall] : [depositCall],
       pending: anyApprove ? "Approving USDC and depositing." : "Depositing.",
       ok: `Deposited ${money}.`,
-      fail: "The deposit failed, most likely because ETH moved more than your price protection allows. Nothing was deposited; you paid only the network fee.",
+      fail: "Deposit failed, likely because ETH moved past your price protection.",
     });
 
   let cta;
@@ -180,7 +177,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
     isConnected && depOk && !wrongChain && quote && batchKnown ? (
       batch ? (
         anyApprove ? (
-          <p className="note" style={{ marginBottom: "var(--s1)" }}>Approves USDC and deposits in one confirmation.</p>
+          <p className="note" style={{ marginBottom: "var(--s1)" }}>One confirmation: approve and deposit.</p>
         ) : null
       ) : (
         <p className="steps2">
@@ -222,7 +219,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
           <span className="chip">{USDC_ICON}USDC</span>
         </div>
         <div className="br">
-          <span className="note">Matched to your ETH</span>
+          <span className="note">Matched to your ETH, so both count</span>
           {isConnected ? (
             <span className="note">
               Balance <span className="nn">{bal.usdc !== undefined ? num(Number(formatUnits(bal.usdc, 6)), 2) : "…"}</span>
@@ -232,9 +229,9 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
       </div>
       {quote ? (
         <div className="sumrows">
-          <div className="sumrow"><span>You deposit</span><span><M>{money.replace(" and ", " + ")}</M></span></div>
-          <div className="sumrow"><span>You receive</span><span><M>{`${usd(quote.worth)} in strategy shares`}</M></span></div>
+          <div className="sumrow"><span>You put in</span><span><M>{money.replace(" and ", " + ")}</M></span></div>
           <div className="sumrow"><span>At most, with price protection</span><span><M>{`${num(Number(quote.max1) / 1e6, 2)} USDC`}</M></span></div>
+          <div className="sumrow total"><span>Total you put in</span><span><M>{usd(quote.worth)}</M></span></div>
         </div>
       ) : null}
       {ethBad || usdcBad ? (
@@ -245,13 +242,12 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
       <PushedNote gap={pushed ? m?.poolGap : null} />
       {steps}
       {cta}
-      <p className="note" style={{ marginTop: "var(--s1)" }}>You can withdraw any time. {AUDIT}</p>
+      <p className="note" style={{ marginTop: "var(--s1)" }}>Withdraw any time. {AUDIT}</p>
     </>
   );
 }
 
 function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.ReactNode; stale: boolean }) {
-  const reg = useRegistry();
   const s = view.strategy;
   const { address } = useAccount();
   const { deployment, chainId } = useDeployment();
@@ -270,7 +266,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
     return (
       <>
         {tabs}
-        <p className="muted" style={{ marginBottom: "var(--s3)" }}>Connect your wallet to see what you have in {reg.label(view)} and withdraw it.</p>
+        <p className="muted" style={{ marginBottom: "var(--s3)" }}>Connect to see your position.</p>
         {connectBtn}
       </>
     );
@@ -278,7 +274,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
     return (
       <>
         {tabs}
-        <p className="muted">{positions.isLoading ? "Reading your position…" : `You have no money in ${reg.label(view)}, so there is nothing to withdraw.`}</p>
+        <p className="muted">{positions.isLoading ? "Reading your position…" : "Nothing to withdraw here."}</p>
       </>
     );
 
@@ -305,7 +301,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
       calls: [{ address: deployment.vault, abi: vaultAbi, functionName: "withdraw", args: [BigInt(s.id), shares, min0, min1, address] }],
       pending: "Withdrawing.",
       ok: `Withdrew ${prev?.eth.toFixed(4)} ETH and ${prev?.usdc.toFixed(2)} USDC. They are in your wallet.`,
-      fail: "The withdrawal failed. Nothing moved; you paid only the network fee.",
+      fail: "Withdrawal failed.",
     });
 
   return (
@@ -343,8 +339,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
         </button>
       )}
       <p className="note" style={{ marginTop: "var(--s1)" }}>
-        {stale ? "Works even while the ETH price source is out of date. " : ""}
-        {behind ? "You are not ahead of holding, so the creator is paid nothing." : `The creator takes ${view.strategy.config.royaltyE6 / 10_000}% of your gain on this part.`}
+        {behind ? "Behind holding: no creator cut." : `Creator cut: ${view.strategy.config.royaltyE6 / 10_000}% of your gain.`}{stale ? " Works even with a stale feed." : ""}
       </p>
     </>
   );

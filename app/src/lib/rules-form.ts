@@ -128,19 +128,19 @@ export const PRESETS = {
   calm: {
     label: "Calm",
     from: "Steady ETH",
-    line: "A wide band, so it rarely needs to move back. Earns fewer fees, copes better when ETH moves a lot.",
+    line: "Wide band. Rarely needs to move.",
     config: { halfWidth: 684, trigger: 684, cooldown: 2550, maxRebalancesPerDay: 1, floorShareE6: 250000, keeperShareE6: 5, royaltyE6: 100000 } satisfies ConfigData,
   },
   balanced: {
     label: "Balanced",
     from: null,
-    line: "In between: a medium band that needs to move back now and then.",
+    line: "Medium band. Moves back now and then.",
     config: { halfWidth: 424, trigger: 424, cooldown: 2550, maxRebalancesPerDay: 1, floorShareE6: 175000, keeperShareE6: 6, royaltyE6: 150000 } satisfies ConfigData,
   },
   active: {
     label: "Active",
     from: "Active ETH",
-    line: "A narrow band that follows the price, so it needs to move back more. Earns more fees, gives back more when ETH moves a lot.",
+    line: "Narrow band. Follows the price closely.",
     config: { halfWidth: 264, trigger: 264, cooldown: 2550, maxRebalancesPerDay: 1, floorShareE6: 100000, keeperShareE6: 6, royaltyE6: 200000 } satisfies ConfigData,
   },
 } as const;

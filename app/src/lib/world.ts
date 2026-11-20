@@ -1,5 +1,6 @@
 import type { Address, PublicClient } from "viem";
-import { loadAccount, loadAllLogs, loadAllStrategies, loadBlockTimes, type DepositLog } from "./chain-data.ts";
+import { loadAccount, loadAllLogs, loadAllStrategies, loadBlockTimes, loadPricesAt, type DepositLog } from "./chain-data.ts";
+import { putInValue } from "./position.ts";
 import type { Deployment } from "./chains.ts";
 import { strategyView, type FeeLog, type Holder, type PriceInputs, type StrategyView } from "./stats.ts";
 
@@ -29,12 +30,27 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
   const feeTimes = await loadBlockTimes(client, chainId, logs.fees.map((f) => f.block));
   const fees: FeeLog[] = logs.fees.map((f) => ({ strategyId: f.strategyId, fee0: f.fee0, fee1: f.fee1, time: feeTimes.get(f.block) ?? 0 }));
 
+  const prices = await loadPricesAt(client, d, chainId, logs.deposits.map((x) => x.block), market.price);
+  const outsideBlock = new Map<number, bigint>();
+  for (const s of strategies) {
+    const firsts = logs.deposits.filter((x) => x.strategyId === s.id && x.account.toLowerCase() !== s.smith.toLowerCase()).map((x) => x.block);
+    if (firsts.length) outsideBlock.set(s.id, firsts.reduce((a, b) => (a < b ? a : b)));
+  }
+  const outsideTimes = await loadBlockTimes(client, chainId, [...outsideBlock.values()]);
+
   const holders = new Map<string, Holder>();
   await Promise.all(
     [...deposits.keys()].map(async (k) => {
       const [id, who] = k.split(":");
-      const account = deposits.get(k)![0].account as Address;
-      holders.set(k, { account, data: await loadAccount(client, d, Number(id), who as Address) });
+      const deps = deposits.get(k)!;
+      const data = await loadAccount(client, d, Number(id), who as Address);
+      const putIn = putInValue(
+        deps.map((x) => ({ amount0: Number(x.amount0), amount1: Number(x.amount1), price: prices.get(x.block) ?? market.price })),
+        Number(data.basis0),
+        Number(data.basis1),
+        market.price,
+      );
+      holders.set(k, { account: deps[0].account as Address, data, putIn });
     }),
   );
 
@@ -46,6 +62,7 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
         holders: [...holders.entries()].filter(([k]) => k.startsWith(`${s.id}:`)).map(([, h]) => h),
         withdrawals: logs.withdrawals.filter((w) => w.strategyId === s.id),
         fees: fees.filter((f) => f.strategyId === s.id),
+        firstOutsideDeposit: outsideBlock.has(s.id) ? (outsideTimes.get(outsideBlock.get(s.id)!) ?? null) : null,
       },
       market,
       now,

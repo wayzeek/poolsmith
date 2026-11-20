@@ -1,21 +1,19 @@
 import { ticksToPct } from "./rules.ts";
+import { PRESETS } from "./rules-form.ts";
 import type { ConfigData } from "./types.ts";
-
-/** Bands narrower than this are called Narrow, the rest Wide: The split between the two demo strategies (±2.7% and ±7.1%). A label for lists, not a rule of the vault. */
-export const NARROW_BELOW_PCT = 5;
 
 export const bandPct = (c: ConfigData) => ticksToPct(c.halfWidth);
 export const triggerPct = (c: ConfigData) => ticksToPct(c.trigger);
 
-export function kindOf(c: ConfigData): "Narrow" | "Wide" {
-  return bandPct(c) < NARROW_BELOW_PCT ? "Narrow" : "Wide";
-}
-
-/** One line on what the strategy trades off, from its band alone. */
-export function shortOf(c: ConfigData): string {
-  return kindOf(c) === "Narrow"
-    ? "earns more fees, but gives back more when ETH moves a lot"
-    : "earns fewer fees, but copes better when ETH moves a lot";
+/**
+ * The preset a strategy's band is closest to, in the same words as the starting points on Forge: Active, Balanced or
+ * Calm. Closest by width on a log scale, so the split points are the geometric means of the neighbouring presets.
+ */
+export function kindOf(c: ConfigData): "Active" | "Balanced" | "Calm" {
+  const h = c.halfWidth;
+  if (h <= Math.sqrt(PRESETS.active.config.halfWidth * PRESETS.balanced.config.halfWidth)) return "Active";
+  if (h <= Math.sqrt(PRESETS.balanced.config.halfWidth * PRESETS.calm.config.halfWidth)) return "Balanced";
+  return "Calm";
 }
 
 /** Where the band's width came from, known only for the two demo strategies; otherwise it is the creator's choice. */

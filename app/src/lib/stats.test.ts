@@ -90,7 +90,7 @@ test("fees count only inside the last 7 days and a nobody-measured strategy has 
 const view = (id: number, smith: number, weeks: number, resultPct: number | null): StrategyView =>
   ({ id, smith: addr(smith), weeks, resultPct, royaltiesPaid: id, name: `S${id}` }) as unknown as StrategyView;
 
-test("rankings: ranked only with the minimum record, best result first; the rest say how many weeks to go", () => {
+test("leaderboard: ranked only with the minimum record, best result first; the rest say how many weeks to go", () => {
   const rows = rankStrategies([view(1, 1, MIN_RECORD_WEEKS, -2), view(2, 1, MIN_RECORD_WEEKS + 5, 4), view(3, 2, 1, 50), view(4, 2, 0, null)]);
   assert.deepEqual(rows.map((r) => [r.view.id, r.rank, r.weeksToGo]), [[2, 1, 0], [1, 2, 0], [3, null, MIN_RECORD_WEEKS - 1], [4, null, MIN_RECORD_WEEKS]]);
 });
@@ -124,11 +124,11 @@ test("every label carries the real id, so no name can pass for another strategy"
     reg(6, "0x6", false, "Calm\u202E HTE"),
     reg(7, "0x7", false, "\u3164\u2800"),
   ]);
-  assert.equal(labels.get(1), "Active ETH · #1");
-  assert.equal(labels.get(3), "active eth · #3");
-  assert.equal(labels.get(5), "Safe ETH \u2055 #1 · #5");
-  assert.equal(labels.get(6), "Calm HTE · #6");
-  assert.equal(labels.get(7), "Unnamed strategy · #7");
+  assert.equal(labels.get(1), "Active ETH #1");
+  assert.equal(labels.get(3), "active eth #3");
+  assert.equal(labels.get(5), "Safe ETH \u2055 #1 #5");
+  assert.equal(labels.get(6), "Calm HTE #6");
+  assert.equal(labels.get(7), "Unnamed strategy #7");
 });
 
 test("a blank-looking name falls back to a plain label", () => {

@@ -25,7 +25,8 @@ export type WithdrawalLog = {
 
 export type FeeLog = { strategyId: number; fee0: bigint; fee1: bigint; time: number };
 
-export type Holder = { account: Address; data: AccountData };
+/** `putIn` is what the holder put in at the prices of their deposits, in USDC raw units, when it could be read. */
+export type Holder = { account: Address; data: AccountData; putIn?: number };
 
 export type StrategyInputs = {
   strategy: StrategyData;
@@ -33,6 +34,8 @@ export type StrategyInputs = {
   holders: Holder[];
   withdrawals: WithdrawalLog[];
   fees: FeeLog[];
+  /** Unix time of the first deposit by anyone other than the creator, or null if there has been none. */
+  firstOutsideDeposit?: number | null;
 };
 
 /** The price inputs a strategy's figures are valued at. */
@@ -55,6 +58,12 @@ export type StrategyView = {
   resultPct: number | null;
   /** Creator's cut already paid out of withdrawals, in dollars. */
   royaltiesPaid: number;
+  /** The part of it paid by withdrawals other than the creator's own, so paying yourself earns nothing. */
+  royaltiesFromOthers: number;
+  /** What open positions are worth against what they put in (at the prices of their deposits), in percent; null if unknown. */
+  changePct: number | null;
+  /** Whole weeks since the first deposit by someone other than the creator; 0 if there has been none. */
+  outsideWeeks: number;
   weeks: number;
   /** The depositors' money at the oracle price, used to size the record. */
   held: number;
@@ -77,6 +86,7 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
   let result = 0;
   let held = 0;
   let royalties = 0;
+  let royaltiesOthers = 0;
   for (const w of withdrawals) {
     const p = w.priceX96 > 0n ? p96(w.priceX96) : m.price;
     const royalty = Number(w.royalty0) * p + Number(w.royalty1);
@@ -84,8 +94,11 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
     result += Number(w.resultVsHold) - royalty;
     held += gross - Number(w.resultVsHold);
     royalties += royalty;
+    if (w.account.toLowerCase() !== s.smith.toLowerCase()) royaltiesOthers += royalty;
   }
   let depositors = 0;
+  let openWorth = 0;
+  let openPut = 0;
   for (const h of holders) {
     if (h.data.shares === 0n) continue;
     depositors++;
@@ -94,6 +107,10 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
     const worth = s.totalShares > 0n ? (Number(h.data.shares) / Number(s.totalShares)) * valueOf(assets, m.price) : 0;
     held += holdNow;
     result += worth - holdNow - (exit?.royalty ?? 0);
+    if (h.putIn !== undefined && h.putIn > 0) {
+      openWorth += worth - (exit?.royalty ?? 0);
+      openPut += h.putIn;
+    }
   }
 
   const cutoff = now - WEEK;
@@ -111,6 +128,9 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
     depositors,
     resultPct: held > 0 ? (result / held) * 100 : null,
     royaltiesPaid: usdOf(royalties),
+    royaltiesFromOthers: usdOf(royaltiesOthers),
+    changePct: openPut > 0 ? (openWorth / openPut - 1) * 100 : null,
+    outsideWeeks: inp.firstOutsideDeposit ? Math.max(0, Math.floor((now - inp.firstOutsideDeposit) / WEEK)) : 0,
     weeks: Math.max(0, Math.floor((now - Number(s.forgedAt)) / WEEK)),
     held: usdOf(held),
   };
@@ -201,7 +221,7 @@ export function originalOf(views: StrategyView[], v: StrategyView): StrategyView
  * strategy's real id, which only the vault assigns, so a name can never pass itself off as another strategy.
  */
 export function nameLabels(views: StrategyView[]): Map<number, string> {
-  return new Map(views.map((v) => [v.id, `${displayName(v.name)} · #${v.id}`]));
+  return new Map(views.map((v) => [v.id, `${displayName(v.name)} #${v.id}`]));
 }
 
 /**

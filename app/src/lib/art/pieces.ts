@@ -148,22 +148,20 @@ export function heatMap(h: number): number[] {
   return m;
 }
 
-/** A small smith generated from an address: the same address always gives the same face. */
+/**
+ * A smith's head generated from an address: the same address always gives the same face. Head only, cropped square
+ * (14 by 14), so at whole-pixel scales it sits on one line of text.
+ */
 export function portraitBuf(address: string): Buf {
   const [a, c] = hash53(address.toLowerCase());
   const v = (i: number) => ((i < 4 ? a : c) >>> ((i % 4) * 8)) & 255;
-  const b = new Buf(16, 20);
+  const b = new Buf(16, 16);
   const skin = v(0) % 2 ? 4 : 3;
   const hair = v(1) % 2 ? 0 : 2;
   const hs = v(2) % 3;
   const bd = v(3) % 4;
   const cap = v(4) % 3;
   const brow = v(5) % 2;
-  b.rect(3, 15, 10, 5, 3);
-  b.rect(5, 16, 6, 4, 2);
-  b.rect(4, 15, 1, 5, 0);
-  b.rect(11, 15, 1, 5, 0);
-  b.rect(6, 13, 4, 3, skin);
   b.rect(3, 3, 10, 11, skin);
   b.rect(2, 6, 1, 3, skin);
   b.rect(13, 6, 1, 3, skin);
@@ -174,8 +172,8 @@ export function portraitBuf(address: string): Buf {
     b.rect(11, 2, 2, 7, hair);
   } else {
     b.rect(3, 2, 10, 2, hair);
-    b.rect(2, 2, 2, 12, hair);
-    b.rect(12, 2, 2, 12, hair);
+    b.rect(2, 2, 2, 11, hair);
+    b.rect(12, 2, 2, 11, hair);
   }
   if (cap === 1) {
     b.rect(3, 1, 10, 4, 2);
@@ -193,11 +191,14 @@ export function portraitBuf(address: string): Buf {
   b.set(8, 9, skin === 4 ? 3 : 2);
   if (bd === 1) b.rect(5, 11, 6, 3, hair);
   else if (bd === 2) {
-    b.rect(4, 10, 8, 5, hair);
+    b.rect(4, 10, 8, 4, hair);
     b.rect(6, 10, 4, 1, skin);
   } else if (bd === 3) b.rect(5, 10, 6, 1, hair);
   b.rect(6, 12, 4, 1, bd === 0 ? 2 : 0);
-  return b;
+  // crop to the head: 14 by 14, columns 1 to 14 and rows 1 to 14
+  const out = new Buf(14, 14);
+  for (let y = 0; y < 14; y++) for (let x = 0; x < 14; x++) out.d[y * 14 + x] = b.d[(y + 1) * 16 + (x + 1)];
+  return out;
 }
 
 /**

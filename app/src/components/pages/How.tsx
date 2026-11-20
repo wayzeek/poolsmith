@@ -1,112 +1,172 @@
 "use client";
 
 import Link from "next/link";
-import { Hallmark } from "../art";
-import { BandDiagram, DotChart } from "../DotChart";
-import { Row } from "../ui";
+import { useEffect, useState } from "react";
+import { BadgeShelf } from "../Badges";
+import { BandPicture, DotChart } from "../DotChart";
+import { Row, Signed, Stat } from "../ui";
+import { Hallmark, HowSceneCanvas } from "../art";
 import { replayWeekLabel } from "../Shell";
-import { AUDIT, CUT_RULE, usd } from "@/lib/copy";
+import { BADGES } from "@/lib/badges";
+import { usd } from "@/lib/copy";
 import { fmtDay, fmtPct } from "@/lib/format";
+import { cooldownMinutes } from "@/lib/meta";
 import { useEthUsd, useReplay } from "@/lib/hooks";
 import { exampleSeries } from "@/lib/results";
+import { bandLabel, bandPrices } from "@/lib/range";
 import { PRESETS } from "@/lib/rules-form";
 import { ticksToPct } from "@/lib/rules";
-import { replayFor, type ReplaySummary } from "@/lib/replay-match";
+import { replayFor } from "@/lib/replay-match";
+import { MIN_RECORD_WEEKS } from "@/lib/stats";
 
-const Sec = ({ t, children }: { t: string; children: React.ReactNode }) => (
-  <section className="sec">
-    <h2>{t}</h2>
-    <div className="prose" style={{ marginTop: "var(--s2)" }}>{children}</div>
-  </section>
-);
+const SECTIONS = [
+  { id: "where", label: "Where your money goes" },
+  { id: "result", label: "Did it work?" },
+  { id: "paid", label: "When the creator is paid" },
+  { id: "rules", label: "The rules" },
+  { id: "locked", label: "What can't change" },
+  { id: "risks", label: "Risks" },
+  { id: "hallmarks", label: "Hallmarks and copies" },
+  { id: "leaderboard", label: "Leaderboard" },
+];
 
 export function How() {
   const replay = useReplay();
   const ethUsd = useEthUsd() ?? 0;
+  const [active, setActive] = useState(SECTIONS[0].id);
+  const [ahead, setAhead] = useState(true);
   const a = PRESETS.active.config;
-  const w = ticksToPct(a.halfWidth);
   const data = replay.data;
-  const rp: ReplaySummary | null = data ? replayFor(PRESETS.active.config, data.data, data.settings) : null;
+  const rp = data ? replayFor(a, data.data, data.settings) : null;
   const ex = rp ? exampleSeries(rp) : null;
   const week = data ? replayWeekLabel(data.data.times) : "";
-  const move = rp ? (rp.endPrice / rp.startPrice - 1) * 100 : 0;
-  const seedHallmark = "poolsmith-how-it-works";
+  const band = bandPrices(ethUsd, a.halfWidth);
+
+  useEffect(() => {
+    const els = SECTIONS.map((s) => document.getElementById(s.id)).filter(Boolean) as HTMLElement[];
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const vis = entries.filter((e) => e.isIntersecting).sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0];
+        if (vis) setActive(vis.target.id);
+      },
+      { rootMargin: "-80px 0px -60% 0px" },
+    );
+    els.forEach((e) => obs.observe(e));
+    return () => obs.disconnect();
+  }, []);
 
   return (
     <main id="main">
       <div className="wrap">
         <h1>How it works</h1>
-        <p className="muted" style={{ marginTop: "var(--s1)" }}>The full picture, in plain words.</p>
-        <Sec t="What you do when you deposit">
-          <p>You hand ETH and USDC to a strategy. They go into a trading pool, a shared stock of tokens that other people swap against. Each swap pays a small fee, shared among everyone whose tokens are in the pool, you included. That is how you earn. You stay the owner and can take your money out at any time.</p>
-        </Sec>
-        <section className="sec">
-          <h2>The seven rules a creator sets</h2>
-          <p className="muted prose" style={{ margin: "var(--s1) 0 var(--s3)" }}>The creator is the person who makes a strategy (also called a smith). They choose seven rules once.</p>
-          <div className="rows" style={{ maxWidth: 628 }}>
-            <Row k="Price band">The stretch of prices around today&apos;s where your money earns fees.</Row>
-            <Row k="Moves back to the price">How far ETH can drift from the middle of the band before the strategy re-centres on the current price.</Row>
-            <Row k="Wait between moves">The shortest gap after one move before the next.</Row>
-            <Row k="Most moves in a day">A hard daily limit, however much the price moves.</Row>
-            <Row k="Spread across all prices">A share never confined to the band, so the pool never has a gap.</Row>
-            <Row k="Share of fees for gas">Pays back whoever triggers a move (anyone can, usually a bot), so the cost never comes out of deposits.</Row>
-            <Row k="The creator's cut">The percentage of your gain over holding that the creator is paid, as set out in part 5.</Row>
+        <div className="scene">
+          <HowSceneCanvas ahead={ahead} />
+          <div className="captions">
+            <span>The rules are forged once</span>
+            <span>Your money earns trading fees</span>
+            <span>The smith is paid only if you&apos;re ahead</span>
           </div>
-          {ethUsd > 0 ? (
-            <div style={{ maxWidth: 628, marginTop: "var(--s4)" }}>
-              <BandDiagram w={w} t={ticksToPct(a.trigger)} price={ethUsd} width={628} />
-              <p className="note">{PRESETS.active.from}&apos;s band: ±{fmtPct(w)}% around the ETH price. The lines mark where it moves back.</p>
-            </div>
-          ) : null}
-        </section>
-        <Sec t="Why nobody can change the rules">
-          <p>Once a strategy is created, its rules and the code that runs them are locked. Nobody can edit, pause or upgrade it: not the creator and not Poolsmith. What you read before depositing is what you get for as long as you stay.</p>
-          <p>A creator can do one thing afterwards: stop new deposits. People already in can always withdraw. To change rules, a creator makes a new strategy with an empty record. If a fix to the code were ever needed, it would be a new version that you choose to move to.</p>
-        </Sec>
-        <section className="sec">
-          <h2>Result compared with simply holding</h2>
-          <p className="muted prose" style={{ margin: "var(--s1) 0 var(--s3)" }}>
-            What matters is not how much you made, but how it compares with doing nothing.
-            {rp ? ` Say you put in $1,000 on ${fmtDay(rp.times[0])}, and ETH ${move < 0 ? "fell" : "rose"} ${Math.abs(move).toFixed(1)}% over the week.` : ""}
-          </p>
-          {ex && rp ? (
-            <figure className="fig" style={{ margin: 0 }}>
-              <DotChart {...ex} name={rp.name} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
-              <p className="cap">
-                {ex.hold[ex.hold.length - 1] > ex.strat[ex.strat.length - 1] ? (
-                  <b>{`${usd(ex.hold[ex.hold.length - 1] - ex.strat[ex.strat.length - 1])} behind holding.`} The creator is paid nothing from this.</b>
-                ) : (
-                  <b>{`${usd(ex.strat[ex.strat.length - 1] - ex.hold[ex.hold.length - 1])} ahead of holding.`}</b>
-                )}
-              </p>
-              <p className="note" style={{ marginTop: "var(--s1)" }}>
-                Replay of {week}, not live results: put in about {(500 / rp.startPrice).toFixed(3)} ETH and {usd(500)} USDC, ETH at {usd(rp.startPrice)}, ending the week at {usd(rp.endPrice)}.
-              </p>
-            </figure>
-          ) : (
-            <p className="muted prose">A strategy ahead of holding ends with more than the same tokens kept in your wallet; one behind it ends with less.</p>
-          )}
-        </section>
-        <Sec t="When the creator gets paid">
-          <p>{CUT_RULE}</p>
-          <p>Example with a 20% cut: you withdraw once at $50 behind holding, and later at $100 ahead. The first time pays nothing. The second counts only $50 of net gain, because the first $50 had to be made back, so the creator gets $10.</p>
-        </Sec>
-        <Sec t="The risks">
-          <p><b>You can end up behind holding.</b> {rp && rp.resultPct < 0 ? "Both demo strategies did in the replayed week, because" : "That happens when ETH falls, because"} as ETH falls a strategy like this ends up with more ETH and less USDC. A narrow band earns more fees but suffers more when ETH moves a lot; a wide one is calmer.</p>
-          <p><b>If the ETH price source is out of date,</b> strategies stop moving and new deposits pause. Withdrawals still work.</p>
-          <p><b>The code.</b> Creators don&apos;t write code: a strategy is only settings on Poolsmith&apos;s shared contracts, so a creator can&apos;t ship a buggy or malicious strategy. {AUDIT} They can&apos;t be upgraded. If a problem were found, a fix would ship as a new version you can move to, and withdrawals always work.</p>
-        </Sec>
-        <Sec t="Hallmarks and copies">
-          <div className="cellflex" style={{ alignItems: "flex-start", gap: "var(--s3)" }}>
-            <Hallmark seed={seedHallmark} size={56} />
-            <p>Every strategy carries a hallmark, a stamp made from its exact rules. The same rules always give the same stamp. Anyone may create a strategy with the same rules, but it is marked as a copy. The stamp shows which strategy registered those rules first, so a record can&apos;t be borrowed.</p>
+          <div className="quick" role="group" aria-label="Show ahead or behind" style={{ justifyContent: "flex-end" }}>
+            <button type="button" aria-pressed={ahead} onClick={() => setAhead(true)}>Ahead</button>
+            <button type="button" aria-pressed={!ahead} onClick={() => setAhead(false)}>Behind</button>
           </div>
-        </Sec>
-        <Sec t="Rankings">
-          <p>Strategies and creators are measured by result compared with holding, after fees. A strategy needs at least 3 weeks of record before it is ranked: one week can be luck, such as a good run in the price, and three is the minimum for a record to say something about the rules. A creator&apos;s rank comes only from those records.</p>
-          <p><Link className="link" href="/rankings">See the rankings</Link></p>
-        </Sec>
-        <p style={{ marginTop: "var(--s5)" }}><Link className="btn primary" href="/">Choose a strategy</Link></p>
+        </div>
+        <div className="howgrid">
+          <nav className="toc" aria-label="Contents">
+            {SECTIONS.map((s) => (
+              <a key={s.id} href={`#${s.id}`} aria-current={active === s.id ? "true" : undefined}>
+                {s.label}
+              </a>
+            ))}
+          </nav>
+          <div className="howbody">
+            <section id="where">
+              <h2>Where your money goes</h2>
+              <p>You hand ETH and USDC to a strategy. It puts them in a trading pool and earns a share of swap fees. Withdraw any time.</p>
+              {ethUsd > 0 ? (
+                <div className="visual">
+                  {data ? <BandPicture prices={data.data.oracle.map((v) => v / 1e8)} today={ethUsd} halfWidth={a.halfWidth} width={520} /> : null}
+                  <p className="note">Money earns while ETH stays inside the band. Active: {bandLabel(a.halfWidth)}.</p>
+                </div>
+              ) : null}
+            </section>
+            <section id="result">
+              <h2>Did it work?</h2>
+              <p>Compare with doing nothing. {rp ? `$1,000 on ${fmtDay(rp.times[0])}, replayed over the week:` : ""}</p>
+              {ex && rp ? (
+                <div className="visual">
+                  <DotChart {...ex} name="Strategy" width={520} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
+                  <div className="strip strip3" style={{ marginTop: "var(--s2)" }}>
+                    <Stat label="Change"><Signed value={rp.changePct} /></Stat>
+                    <Stat label="vs holding"><Signed value={rp.resultPct} /></Stat>
+                  </div>
+                  <p className="note">Replay of {week}, not live results.</p>
+                </div>
+              ) : null}
+            </section>
+            <section id="paid">
+              <h2>When the creator is paid</h2>
+              <p>Only from your gain over holding, when you withdraw, after any earlier shortfall is made back.</p>
+              <table className="mini">
+                <thead><tr><th>You withdraw</th><th className="r">Counts as gain</th><th className="r">Creator gets</th></tr></thead>
+                <tbody>
+                  <tr><td>$50 behind holding</td><td className="r"><span className="n">$0</span></td><td className="r"><span className="n">$0</span></td></tr>
+                  <tr><td>Later, $100 ahead</td><td className="r"><span className="n">$50</span></td><td className="r"><span className="n">$10</span></td></tr>
+                </tbody>
+              </table>
+              <p className="note">With a 20% cut. The first $50 of the $100 only makes back the shortfall.</p>
+            </section>
+            <section id="rules">
+              <h2>The rules</h2>
+              <p>A creator sets seven rules once. Shown here with Active&apos;s values.</p>
+              <h3 className="grp">Where it earns</h3>
+              <div className="rows">
+                <Row k="Band">{ethUsd > 0 ? <span className="n">{`${usd(band.low)} to ${usd(band.high)}`}</span> : null} <span className="note">{bandLabel(a.halfWidth)}</span></Row>
+                <Row k="Safety share"><span className="n">{`${fmtPct(a.floorShareE6 / 10_000)}%`}</span> <span className="note">kept at every price</span></Row>
+              </div>
+              <h3 className="grp">How it moves</h3>
+              <div className="rows">
+                <Row k="Move back at"><span className="n">{`${fmtPct(ticksToPct(a.trigger))}%`}</span> <span className="note">off centre</span></Row>
+                <Row k="Wait"><span className="n">{`${cooldownMinutes(a.cooldown)} min`}</span> <span className="note">between moves</span></Row>
+                <Row k="Moves per day"><span className="n">{a.maxRebalancesPerDay}</span> <span className="note">at most</span></Row>
+              </div>
+              <h3 className="grp">Who&apos;s paid</h3>
+              <div className="rows">
+                <Row k="Gas share"><span className="n">{`${fmtPct(a.keeperShareE6 / 10_000)}%`}</span> <span className="note">of fees, to whoever moves it</span></Row>
+                <Row k="Creator's cut"><span className="n">{`${fmtPct(a.royaltyE6 / 10_000)}%`}</span> <span className="note">of your gain over holding</span></Row>
+              </div>
+            </section>
+            <section id="locked">
+              <h2>What can&apos;t change</h2>
+              <p>Rules and code are locked when a strategy is forged. A creator can only stop new deposits, and you can always withdraw.</p>
+            </section>
+            <section id="risks">
+              <h2>Risks</h2>
+              <ul className="risks">
+                <li>You can end up behind holding. {rp ? (rp.resultPct < 0 ? <>Active did, <Signed value={rp.resultPct} /> in the replay.</> : <>Active was <Signed value={rp.resultPct} /> in the replay, but it can happen.</>) : null}</li>
+                <li>A stale price feed pauses deposits and moves. Withdrawals still work.</li>
+                <li>The contracts are tested, not audited, and can&apos;t be upgraded.</li>
+              </ul>
+            </section>
+            <section id="hallmarks">
+              <h2>Hallmarks and copies</h2>
+              <div className="cellflex" style={{ gap: "var(--s2)", alignItems: "center" }}>
+                <Hallmark seed="poolsmith-how-it-works" size={40} />
+                <p>A hallmark is a stamp made from a strategy&apos;s exact rules. A copy of the same rules is marked as one.</p>
+              </div>
+              <div style={{ marginTop: "var(--s3)" }} />
+              <BadgeShelf earned={BADGES.map((b) => b.id)} />
+            </section>
+            <section id="leaderboard">
+              <h2>Leaderboard</h2>
+              <p>Ranked by vs holding once a strategy has {MIN_RECORD_WEEKS} weeks of record. One week can be luck.</p>
+              <p style={{ marginTop: "var(--s3)", display: "flex", gap: "var(--s3)", alignItems: "center" }}>
+                <Link className="btn primary" href="/">Choose a strategy</Link>
+                <Link className="link" href="/leaderboard">See the leaderboard</Link>
+              </p>
+            </section>
+          </div>
+        </div>
       </div>
     </main>
   );

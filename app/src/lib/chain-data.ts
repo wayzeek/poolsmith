@@ -87,7 +87,6 @@ export async function loadPoolSqrtPrice(client: PublicClient, d: Deployment): Pr
 const forgedEvent = getAbiItem({ abi: vaultAbi, name: "StrategyForged" });
 const depositedEvent = getAbiItem({ abi: vaultAbi, name: "Deposited" });
 const withdrawnEvent = getAbiItem({ abi: vaultAbi, name: "Withdrawn" });
-const rebalancedEvent = getAbiItem({ abi: vaultAbi, name: "Rebalanced" });
 const feesEvent = getAbiItem({ abi: vaultAbi, name: "FeesCollected" });
 
 const feedAbi = parseAbi(["function latestRoundData() view returns (uint80, int256, uint256, uint256 updatedAt, uint80)"]);

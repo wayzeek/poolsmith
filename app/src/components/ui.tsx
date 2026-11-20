@@ -8,6 +8,9 @@ import { shortAddress } from "@/lib/format";
 import { useRegistry } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
 import { Portrait, StageCanvas } from "./art";
+import { BadgeRow } from "./Badges";
+import { strategyBadges } from "@/lib/badges";
+import { sgn } from "@/lib/copy";
 
 /** Text with its numbers set in Plex Mono, the rest in Plex Sans. */
 export function M({ children }: { children: string | number }) {
@@ -20,6 +23,33 @@ export function M({ children }: { children: string | number }) {
           </span>
         ) : (
           p.text
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * A signed result: the sign always shows, and the text is green for up and red for down, with zero in ink. Colour only
+ * repeats what the sign says, so it is never the only signal.
+ */
+export function Signed({ value, digits = 1, unit = "%" }: { value: number | null; digits?: number; unit?: string }) {
+  if (value === null) return <>—</>;
+  const text = sgn(value, digits);
+  return <span className={`n ${text.startsWith("−") ? "down" : text.startsWith("+") ? "up" : ""}`}>{`${text}${unit}`}</span>;
+}
+
+/** Text with any signed percentages in it coloured, for messages that quote a result. */
+export function WithSigns({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/([+−]\d+(?:\.\d+)?%)/u).map((part, i) =>
+        /^[+−]\d/u.test(part) ? (
+          <span key={i} className={part.startsWith("−") ? "down" : "up"}>
+            {part}
+          </span>
+        ) : (
+          part
         ),
       )}
     </>
@@ -84,7 +114,6 @@ export function Loading({ what }: { what: string }) {
   return (
     <div className="state" role="status" aria-live="polite">
       <h3>Loading {what}…</h3>
-      <p className="muted">Reading from the network. This usually takes a few seconds.</p>
       <div className="skel" style={{ width: "92%" }} />
       <div className="skel" style={{ width: "78%" }} />
       <div className="skel" style={{ width: "85%" }} />
@@ -96,9 +125,7 @@ export function LoadError({ onRetry }: { onRetry?: () => void }) {
   return (
     <div className="state" role="alert">
       <h3>Can&apos;t reach the network</h3>
-      <p className="muted" style={{ maxWidth: 520 }}>
-        Nothing can be shown right now. Your funds are not affected, and withdrawals work as soon as the connection is back.
-      </p>
+      <p className="muted">Your funds are safe. Try again in a moment.</p>
       {onRetry ? (
         <button className="btn quiet" onClick={onRetry}>
           Try again
@@ -108,58 +135,96 @@ export function LoadError({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
-/* Token marks drawn as 10x10 pixel art, in the same hand as the anvil and the smith. */
-const COIN = [
-  "...####...",
-  ".########.",
-  ".########.",
-  "##########",
-  "##########",
-  "##########",
-  "##########",
-  ".########.",
-  ".########.",
-  "...####...",
+/*
+ * Token marks on a 16 by 16 pixel grid (drawn and checked in mocks/tokens). ETH is the octahedron with no coin: left
+ * facets in ink, right in grey. USDC is the real USDC look, a blue coin with a white "( $ )". That blue (#2775ca,
+ * USDC's brand blue) is an intentional exception to the one-blue rule, so the token is recognisable at a glance.
+ */
+const TOKEN_COLOURS: Record<string, string> = { "#": "#0b0c10", g: "#8b8d97", b: "#2775ca", w: "#ffffff" };
+const ETH_GRID = [
+  ".......#g.......",
+  "......##gg......",
+  ".....###ggg.....",
+  ".....###ggg.....",
+  "....####gggg....",
+  "....####gggg....",
+  "...#####ggggg...",
+  "...#####ggggg...",
+  "..######gggggg..",
+  "....####gggg....",
+  "......##gg......",
+  "..#..........g..",
+  "...##......gg...",
+  ".....##..gg.....",
+  "......##gg......",
+  ".......#g.......",
 ];
-const ETH_GLYPH = [
-  "..........",
-  "....##....",
-  "....##....",
-  "...####...",
-  "..######..",
-  "...####...",
-  "..#.##.#..",
-  "...####...",
-  "....##....",
-  "..........",
+const USDC_COIN = [
+  ".....bbbbbb.....",
+  "...bbbbbbbbbb...",
+  "..bbbbbbbbbbbb..",
+  ".bbbbbbbbbbbbbb.",
+  ".bbbbbbbbbbbbbb.",
+  "bbbbbbbbbbbbbbbb",
+  "bbbbbbbbbbbbbbbb",
+  "bbbbbbbbbbbbbbbb",
+  "bbbbbbbbbbbbbbbb",
+  "bbbbbbbbbbbbbbbb",
+  "bbbbbbbbbbbbbbbb",
+  ".bbbbbbbbbbbbbb.",
+  ".bbbbbbbbbbbbbb.",
+  "..bbbbbbbbbbbb..",
+  "...bbbbbbbbbb...",
+  ".....bbbbbb.....",
 ];
-const USDC_GLYPH = [
-  "..........",
-  "..........",
-  ".....#....",
-  "...####...",
-  "...#.#....",
-  "...####...",
-  ".....##...",
-  "...####...",
-  ".....#....",
-  "..........",
+const USDC_MARK = [
+  "................",
+  "................",
+  "................",
+  "...w...ww...w...",
+  "..w..wwwwww..w..",
+  "..w.ww.ww.....w.",
+  "..w.ww.ww.....w.",
+  "..w..wwwwww...w.",
+  "..w....ww.ww..w.",
+  "..w....ww.ww..w.",
+  "..w..wwwwww...w.",
+  "...w...ww...w...",
+  "................",
+  "................",
+  "................",
+  "................",
 ];
-function pixels(grid: string[], fill: string) {
-  return grid.flatMap((row, y) =>
-    [...row].map((c, x) => (c === "#" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={fill} /> : null)),
-  );
-}
-function pixelToken(coin: string, glyph: string[], glyphFill: string) {
+function pixelToken(layers: string[][]) {
   return (
-    <svg className="tok" width="20" height="20" viewBox="0 0 10 10" shapeRendering="crispEdges" aria-hidden="true">
-      {pixels(COIN, coin)}
-      {pixels(glyph, glyphFill)}
+    <svg className="tok" width="20" height="20" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      {layers.flatMap((grid, l) =>
+        grid.flatMap((row, y) => [...row].map((c, x) => (TOKEN_COLOURS[c] ? <rect key={`${l}-${x}-${y}`} x={x} y={y} width="1" height="1" fill={TOKEN_COLOURS[c]} /> : null))),
+      )}
     </svg>
   );
 }
-export const ETH_ICON = pixelToken("var(--ink)", ETH_GLYPH, "var(--paper)");
-export const USDC_ICON = pixelToken("#b9bac2", USDC_GLYPH, "var(--ink)");
+export const ETH_ICON = pixelToken([ETH_GRID]);
+export const USDC_ICON = pixelToken([USDC_COIN, USDC_MARK]);
+
+/*
+ * Network marks on an 8 by 8 pixel grid. Unichain's mark uses its brand pink (#f50db4), the same kind of recognisability
+ * exception as USDC's blue: a network is found by its colour. The local anvil gets a neutral ink mark.
+ */
+const MARK_COLOURS: Record<string, string> = { "#": "#0b0c10", g: "#8b8d97", p: "#f50db4", w: "#ffffff" };
+const MARKS: Record<string, string[]> = {
+  unichain: ["..pppp..", ".pppppp.", "pwppppwp", "pwppppwp", "pwppppwp", "ppwwwwpp", ".pppppp.", "..pppp.."],
+  local: ["..####..", ".######.", "########", "###gg###", "###gg###", "########", ".######.", "..####.."],
+  warning: ["...##...", "..####..", "..##g#..", ".###g##.", ".###g##.", "########", "###gg###", "########"],
+};
+export function ChainMark({ chainId, warning = false, size = 16 }: { chainId?: number; warning?: boolean; size?: number }) {
+  const grid = warning ? MARKS.warning : chainId === 1301 ? MARKS.unichain : MARKS.local;
+  return (
+    <svg className="tok" width={size} height={size} viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true">
+      {grid.flatMap((row, y) => [...row].map((c, x) => (MARK_COLOURS[c] ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={MARK_COLOURS[c]} /> : null)))}
+    </svg>
+  );
+}
 
 /** An address as a link to the explorer when the chain has one, otherwise plain mono text. */
 export function AddressLink({ address, chainId, full = false }: { address: string; chainId: number; full?: boolean }) {
@@ -197,19 +262,22 @@ export function CreatorCell({ address }: { address: string }) {
  * it trustworthy: its id when another strategy looks the same, and, when `copyLine` is set, a plain line saying it copies
  * another strategy's rules. `href` makes the name a link to the strategy.
  */
-export function StrategyName({ view, link, copyLine }: { view: StrategyView; link?: boolean; copyLine?: boolean }) {
+export function StrategyName({ view, link, copyLine, badges }: { view: StrategyView; link?: boolean; copyLine?: boolean; badges?: boolean }) {
   const reg = useRegistry();
   const original = reg.original(view);
+  const name = <bdi>{reg.name(view)}</bdi>;
   return (
     <>
       {link ? (
         <Link className="nm" href={`/strategy/${view.id}`}>
-          <bdi>{reg.label(view)}</bdi>
+          {name}
         </Link>
       ) : (
-        <bdi>{reg.label(view)}</bdi>
+        name
       )}
-      {copyLine && original ? <span className="sub">Copy of {original.label}</span> : null}
+      <span className="sid">#{view.id}</span>
+      {badges ? <BadgeRow ids={strategyBadges(view)} /> : null}
+      {copyLine && original ? <span className="sub">Copy of #{original.id}</span> : null}
     </>
   );
 }

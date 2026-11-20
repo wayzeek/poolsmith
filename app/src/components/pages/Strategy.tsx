@@ -6,16 +6,19 @@ import { Suspense } from "react";
 import { useAccount } from "wagmi";
 import { ActionPanel } from "./ActionPanel";
 import { Hallmark, PieceSprite, Portrait } from "../art";
-import { BandDiagram, DotChart } from "../DotChart";
-import { AddressLink, Crumb, Fold, Loading, LoadError, M, Row, SmithLink, Stat, StateBlock } from "../ui";
+import { BandDiagram, BandPicture, DotChart } from "../DotChart";
+import { BadgeList } from "../Badges";
+import { strategyBadges } from "@/lib/badges";
+import { AddressLink, Crumb, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel } from "../Shell";
-import { CUT_RULE, perDay, sgn, usd } from "@/lib/copy";
+import { CUT_RULE, usd } from "@/lib/copy";
 import { fmtDay } from "@/lib/format";
 import { straightSeries } from "@/lib/dots";
 import { agoText, bandPct, cooldownMinutes, kindOf, triggerPct, whyBand } from "@/lib/meta";
 import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
-import { exampleSeries, shownResult } from "@/lib/results";
+import { exampleSeries, shownChange, shownResult } from "@/lib/results";
+import { bandLabel, bandPrices } from "@/lib/range";
 import { fmtPct } from "@/lib/format";
 
 export function StrategyPage() {
@@ -31,8 +34,8 @@ function NotFound() {
     <main id="main">
       <div className="wrap">
         <Crumb href="/">← Strategies</Crumb>
-        <StateBlock title="Nothing at this address" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/">See all strategies</Link>}>
-          The link may be wrong, or the strategy was never created.
+        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/">See all strategies</Link>}>
+          Wrong link, or never created.
         </StateBlock>
       </div>
     </main>
@@ -77,58 +80,40 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
   const t = triggerPct(c);
   const week = replayAll.data ? replayWeekLabel(replayAll.data.data.times) : "";
   const shown = shownResult(view, replay);
-  const narrow = kindOf(c) === "Narrow";
+  const change = shownChange(view, replay);
+  const kind = kindOf(c);
   const retired = view.status === "retired";
   const lw = 628;
   const feedAge = feed.data ? Math.floor(Date.now() / 1000) - feed.data : null;
-  const startPrice = replay?.startPrice ?? 0;
-  const half = 500;
 
+  const gapText = (gap: number, base: number) => (Math.abs(gap) < 0.5 ? "Level with holding" : gap > 0 ? `${usd(gap)} behind holding (${((gap / base) * 100).toFixed(1)}%)` : `${usd(-gap)} ahead of holding`);
   let chart: React.ReactNode;
   if (pos) {
     const ser = straightSeries({ putIn: pos.putIn, hold: pos.hold, have: pos.have }, 120);
-    const gap = pos.hold - pos.have;
-    const level = Math.abs(gap) < 0.5;
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
-        <DotChart strat={ser.strat} hold={ser.hold} putIn={pos.putIn} name={reg.label(view)} width={lw} />
-        <p className="cap">
-          {level ? (
-            <b>Level with holding.</b>
-          ) : gap > 0 ? (
-            <b>{`${usd(gap)} (${((gap / pos.hold) * 100).toFixed(1)}%) behind holding.`} The creator is paid nothing from this.</b>
-          ) : (
-            <b>{`${usd(-gap)} ahead of holding.`}</b>
-          )}
-        </p>
-        <p className="note" style={{ marginTop: "var(--s1)" }}>Your position: the two ends are real, what you put in and what it is worth now, joined by straight lines. The vault keeps no history in between.</p>
+        <DotChart strat={ser.strat} hold={ser.hold} putIn={pos.putIn} name="You" width={lw} />
+        <p className="cap"><b>{gapText(pos.hold - pos.have, pos.hold)}</b></p>
+        <p className="note">Two points: when you put in, and now.</p>
       </figure>
     );
   } else if (replay) {
     const ex = exampleSeries(replay);
     const hold = ex.hold[ex.hold.length - 1];
     const have = ex.strat[ex.strat.length - 1];
-    const gap = hold - have;
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
-        <DotChart {...ex} name={reg.label(view)} width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
-        <p className="cap">
-          {gap > 0 ? (
-            <b>{`${usd(gap)} (${((gap / hold) * 100).toFixed(1)}%) behind holding.`} The creator is paid nothing from this.</b>
-          ) : (
-            <b>{`${usd(-gap)} ahead of holding.`}</b>
-          )}
-        </p>
-        <p className="note" style={{ marginTop: "var(--s1)" }}>
-          Replay of {week}, not live results: a $1,000 example, about {(half / startPrice).toFixed(3)} ETH and {usd(half)} USDC at the start, ETH at {usd(startPrice)}, ending the week at {usd(replay.endPrice)}. The line follows the replay hour by hour.
-        </p>
+        <DotChart {...ex} name="Strategy" width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
+        <p className="cap"><b>{gapText(hold - have, hold)}</b></p>
+        <p className="note">Replay of {week}: a $1,000 example, not live results.</p>
       </figure>
     );
   } else {
-    chart = <p className="muted">No record yet. The result vs holding appears here after the first week.</p>;
+    chart = <p className="muted">No record yet. A chart appears after the first week.</p>;
   }
 
-  const resultLabel = shown?.source === "replay" ? "Result vs holding, replayed week" : "Result vs holding";
+  const replayTag = shown?.source === "replay" ? " (replay)" : "";
+  const band = bandPrices(price, c.halfWidth);
 
   return (
     <main id="main">
@@ -136,104 +121,87 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
         <div className="cols">
           <div>
             <header className="shead">
-              <Hallmark seed={view.hallmark} size={56} />
+              <Hallmark seed={view.hallmark} size={48} />
               <div>
-                <h1>{reg.label(view)}</h1>
-                <p className="muted" style={{ marginTop: 4 }}>{kindOf(c)}. Immutable: nobody can change it.</p>
-                <p className="muted" style={{ marginTop: 4 }}>
-                  {original ? (
-                    <>
-                      A copy: these exact rules were first registered as <Link className="link" href={`/strategy/${original.id}`}>{original.label}</Link>.
-                    </>
-                  ) : view.strategy.isCopy ? (
-                    "A copy of an earlier strategy."
-                  ) : (
-                    "First to register these rules."
-                  )}
+                <h1>
+                  <StrategyName view={view} />
+                </h1>
+                <p className="byline">
+                  <span>{kindOf(c)} · by</span>
+                  <Portrait address={view.smith} />
+                  <SmithLink address={view.smith} />
                 </p>
-
+                {original ? (
+                  <p className="muted">
+                    Copy of <Link className="link" href={`/strategy/${original.id}`}>#{original.id}</Link>
+                  </p>
+                ) : view.strategy.isCopy ? (
+                  <p className="muted">A copy of an earlier strategy</p>
+                ) : null}
+                <p style={{ marginTop: 4 }}><BadgeList ids={strategyBadges(view)} /></p>
               </div>
               <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />
             </header>
-            <p className="byline">
-                  <span>Created by</span>
-                  <Portrait address={view.smith} />
-                  <span><SmithLink address={view.smith} />, the creator (also called a smith).</span>
-                </p>
-            {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>The creator stopped new deposits. Everyone already in can still withdraw.</p> : null}
-            <div className="strip">
-              <Stat label={resultLabel} big>{shown ? <M>{`${sgn(shown.pct)}%`}</M> : "—"}</Stat>
-              <Stat label="TVL"><M>{usd(view.tvl)}</M></Stat>
-              <Stat label="Fees, 7 days"><M>{usd(view.fees7d)}</M></Stat>
+            {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
+            <p className="note cap6">This strategy</p>
+            <div className="strip strip6">
+              <Stat label={`Change${replayTag}`}><Signed value={change?.pct ?? null} /></Stat>
+              <Stat label={`vs holding${replayTag}`} big><Signed value={shown?.pct ?? null} /></Stat>
+              <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
+              <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
-              <Stat label="Creator's cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
+              <Stat label="Cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
             </div>
             <div style={{ marginTop: "var(--s4)" }}>{chart}</div>
             {pos ? (
               <section className="sec">
-                <h2>Your position</h2>
+                <h2>Your money</h2>
                 <div className="strip" style={{ marginTop: "var(--s3)" }}>
-                  <Stat label="You deposited"><M>{usd(pos.putIn)}</M></Stat>
-                  <Stat label="Value now"><M>{usd(pos.have)}</M></Stat>
-                  <Stat label="Holding would be"><M>{usd(pos.hold)}</M></Stat>
-                  <Stat label="Your result vs holding"><M>{pos.resultPct === null ? "—" : `${sgn(pos.resultPct)}%`}</M></Stat>
-                  <Stat label="Creator's cut now"><M>{usd(pos.cutNow, 2)}</M></Stat>
+                  <Stat label="Put in"><M>{pos.putInKnown ? usd(pos.putIn) : "—"}</M></Stat>
+                  <Stat label="Value"><M>{usd(pos.have)}</M></Stat>
+                  <Stat label="Change"><Signed value={pos.changePct} /></Stat>
+                  <Stat label="vs holding"><Signed value={pos.resultPct} /></Stat>
+                  <Stat label="Cut now"><M>{usd(pos.cutNow, 2)}</M></Stat>
                 </div>
-                <p className="note" style={{ marginTop: "var(--s2)" }}>
-                  {pos.have <= pos.hold ? "You are not ahead of holding, so the creator's cut is zero." : `You are ahead of holding, so the creator would take ${fmtPct(c.royaltyE6 / 10_000)}% of the gain on what you withdraw.`}
-                </p>
               </section>
             ) : null}
             <section className="sec">
               <h2>Rules</h2>
-              <p className="muted" style={{ margin: "var(--s1) 0 var(--s3)", maxWidth: 560 }}>Fixed for good. A fix would be a new version you choose to move to.</p>
-              <BandDiagram w={w} t={t} price={price} width={lw} />
-              <div className="rows">
-                <Row k="Price band" note={`Where your money earns fees. The band is ${whyBand(replay?.name)}.`}>
-                  <M>{`±${fmtPct(w)}%, ${usd(price * (1 - w / 100))} to ${usd(price * (1 + w / 100))}`}</M>
-                </Row>
-                <Row k="Moves back to the price" note="The strategy then re-centres the band on the current price.">
-                  {`when ETH is ${fmtPct(t)}% off centre`}
-                </Row>
-                <Row k="How often" note="Stops a jumpy price making it churn.">
-                  {`${perDay(c.maxRebalancesPerDay)}, ${cooldownMinutes(c.cooldown)} minutes apart or more`}
-                </Row>
-                <Row k="Spread across all prices" note="Keeps the pool working when ETH leaves the band.">
-                  <M>{`${fmtPct(c.floorShareE6 / 10_000)}% of the money`}</M>
-                </Row>
+              {replayAll.data ? <BandPicture prices={replayAll.data.data.oracle.map((v) => v / 1e8)} today={price} halfWidth={c.halfWidth} width={lw} /> : <BandDiagram w={w} t={t} price={price} width={lw} halfWidth={c.halfWidth} />}
+              <div className="rows" style={{ marginTop: "var(--s2)" }}>
+                <Row k="Band"><M>{`${usd(band.low)} to ${usd(band.high)}`}</M> <span className="note">{bandLabel(c.halfWidth)}</span></Row>
+                <Row k="Move back at">{`${fmtPct(t)}% off centre`}</Row>
+                <Row k="Wait">{`${cooldownMinutes(c.cooldown)} minutes`}</Row>
+                <Row k="Moves per day">{`${c.maxRebalancesPerDay} at most`}</Row>
+                <Row k="Safety share">{`${fmtPct(c.floorShareE6 / 10_000)}% across all prices`}</Row>
               </div>
+              <Fold summary="Why these rules">
+                {`The band is where money earns fees, set by ${whyBand(replay?.name)}. Moving back re-centres it on the price. The spread keeps the pool working when ETH leaves the band. Rules are fixed for good: a fix would be a new strategy you choose to move to.`}
+              </Fold>
             </section>
             <section className="sec">
-              <h2>Costs and risk</h2>
-              <div style={{ marginTop: "var(--s3)" }}>
-                <div className="rows">
-                  <Row k="Creator's cut" note="Nothing while you are behind."><M>{`${fmtPct(c.royaltyE6 / 10_000)}% of your gain over holding`}</M></Row>
-                  <Row k="Share of fees for gas" note="Pays whoever triggers a move (usually a bot) for its gas."><M>{`${fmtPct(c.keeperShareE6 / 10_000)}% of fees`}</M></Row>
-                  <Row k="Deposit and withdraw" note="Your wallet shows the network fee first.">No Poolsmith fee</Row>
-                  <Row k="Risk" note="As ETH falls, a strategy like this ends up with more ETH and less USDC.">
-                    {narrow ? "Falls behind faster when ETH moves a lot" : "Copes better when ETH moves a lot, earns fewer fees"}
-                  </Row>
-                  <Row k="Getting out" note="Even if the ETH price source is out of date or the creator stops new deposits.">Any time, all or part</Row>
-                </div>
-                <Fold summary="How the creator's cut works">{CUT_RULE}</Fold>
+              <h2>Costs</h2>
+              <div className="rows" style={{ marginTop: "var(--s3)" }}>
+                <Row k="Creator's cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}% of gains`}</M></Row>
+                <Row k="Gas share"><M>{`${fmtPct(c.keeperShareE6 / 10_000)}% of fees`}</M></Row>
+                <Row k="Poolsmith fee">None</Row>
+                <Row k="Exit">Any time</Row>
+                <Row k="Risk">{kind === "Active" ? "Falls behind faster when ETH moves a lot" : kind === "Calm" ? "Earns fewer fees, copes better" : "In between"}</Row>
               </div>
+              <Fold summary="How the cut works">{CUT_RULE}</Fold>
             </section>
             <section className="sec">
               <h2>Contracts</h2>
-              <div style={{ marginTop: "var(--s3)" }} className="rows">
-                <Row k="Immutable" note="Nobody can change this strategy's rules or code, the creator included. The hallmark is a stamp of its exact rules: the same rules always give the same stamp.">
-                  <span className="cellflex" style={{ gap: "var(--s1)" }}><Hallmark seed={view.hallmark} size={24} /><span>Hallmark</span></span>
-                </Row>
-                {deployment ? <Row k="Vault" note="Holds every strategy's money."><AddressLink address={deployment.vault} chainId={chainId} /></Row> : null}
-                {deployment ? <Row k="Hook" note="Sets the pool's trading fees."><AddressLink address={deployment.hook} chainId={chainId} /></Row> : null}
+              <div className="rows" style={{ marginTop: "var(--s3)" }}>
+                <Row k="Hallmark"><Hallmark seed={view.hallmark} size={24} /></Row>
+                {deployment ? <Row k="Vault"><AddressLink address={deployment.vault} chainId={chainId} /></Row> : null}
+                {deployment ? <Row k="Hook"><AddressLink address={deployment.hook} chainId={chainId} /></Row> : null}
                 <Row k="Creator"><SmithLink address={view.smith} /></Row>
-                <Row k="Price source">
-                  {chainId === 31337 ? "ETH/USD feed (local mock)" : "Chainlink ETH/USD"}
-                  {feedAge !== null ? `, updated ${agoText(feedAge)} ago` : ""}
-                </Row>
-                <Row k="Created">{fmtDay(Number(s.forgedAt))} {new Date(Number(s.forgedAt) * 1000).getUTCFullYear()}</Row>
-                <Row k="Audit" note="The contracts cannot be upgraded. A fix would be a new version you choose to move to.">Tested, not audited</Row>
+                <Row k="Price feed">{`${chainId === 31337 ? "Local mock" : "Chainlink ETH/USD"}${feedAge !== null ? `, updated ${agoText(feedAge)} ago` : ""}. It updates about hourly, or when ETH moves 0.5%.`}</Row>
+                <Row k="Created">{`${fmtDay(Number(s.forgedAt))} ${new Date(Number(s.forgedAt) * 1000).getUTCFullYear()}`}</Row>
+                <Row k="Audit">Not audited</Row>
               </div>
+              <Fold summary="What is a hallmark">A stamp made from a strategy&apos;s exact rules. Nobody can change a strategy or upgrade the contracts, the creator included. A fix would be a new version.</Fold>
             </section>
           </div>
           <aside className="aside" id="panel" aria-label="Deposit or withdraw">

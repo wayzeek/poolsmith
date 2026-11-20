@@ -3,6 +3,10 @@
   --paper:#fafaf7; --ink:#0b0c10; --muted:#555761; --faint:#6b6d78; --grey:#b9bac2;
   --line:rgba(11,12,16,.14); --line-strong:rgba(11,12,16,.5); --wash:rgba(11,12,16,.04);
   --accent:#2338d9; --accent-dark:#1b2cae;
+  /* State colours, for the text of signed results only (never a fill, background or pill). Blue stays the action colour.
+     Contrast on paper #fafaf7: up #1c7048 5.8:1, down #b4322a 5.85:1 (ink is 18.7:1, blue 7.6:1), and the same relative
+     luminance (0.123 and 0.122), so neither outweighs the other. Calmer than the usual neon, and the sign always shows. */
+  --up:#1c7048; --down:#b4322a;
   --s1:8px; --s2:16px; --s3:24px; --s4:40px; --s5:64px; --s6:104px;
   --gut:24px; --max:1120px; --label:200px;
 }
@@ -352,7 +356,7 @@ button:disabled{cursor:not-allowed}
 /* portraits: whole-number pixel scales of the 16 by 20 sprite */
 .portrait{flex:none;display:block;line-height:0}
 .portrait canvas.px{width:calc(var(--w)*2px)!important;height:calc(var(--h)*2px)!important}
-.portrait.lg canvas.px{width:calc(var(--w)*4px)!important;height:calc(var(--h)*4px)!important}
+.portrait.lg canvas.px{width:calc(var(--w)*5px)!important;height:calc(var(--h)*5px)!important}
 .byline{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s1);color:var(--muted)}
 .creatorcell{display:flex;align-items:center;gap:var(--s1);min-width:0}
 /* names are untrusted and unbounded on-chain (the contract only emits them), so a name shows at most two lines */
@@ -377,3 +381,126 @@ details.adv summary::before{content:"+ "}
 details.adv[open] summary::before{content:"− "}
 details.adv .inner{margin-top:var(--s3)}
 .weekrows p+p{margin-top:4px}
+
+/* readability pass */
+.sid{color:var(--ink);margin-left:6px;font-size:13px;line-height:18px;font-weight:400;white-space:nowrap}
+.cellflex .nm{display:inline}
+td .cellflex{flex-wrap:nowrap}
+.inl{color:var(--muted);font-size:13px;margin-left:6px}
+td.r .inl{margin-left:6px}
+.num1{white-space:nowrap}
+
+/* price-range picker */
+.quick{display:flex;gap:var(--s3);margin-bottom:var(--s2)}
+.quick button,.quick .custom{background:none;border:0;padding:0 0 4px;font-size:15px;color:var(--muted);border-bottom:1px solid transparent;cursor:pointer}
+.quick .custom{cursor:default}
+.quick button:hover{color:var(--ink)}
+.quick [aria-pressed=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.quick button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.rangepicker{display:block;max-width:100%;height:auto}
+.rangepicker .handle:focus-visible{outline:none}
+.rangepicker .handle:focus-visible .knob{stroke-width:3;fill:var(--ink)}
+.rangepicker.dragging{cursor:ns-resize}
+.pricefields{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3);margin-top:var(--s3);max-width:520px}
+.pricefield .lbl{display:block;font-size:13px;line-height:18px;color:var(--muted);margin-bottom:6px}
+.pricefield .inp{height:44px;padding:0;align-items:stretch}
+.pricefield .inp input{font-size:17px;text-align:center;padding:0 var(--s1)}
+.pricefield .inp button{width:40px;background:none;border:0;cursor:pointer;font-size:17px;color:var(--muted)}
+.pricefield .inp button:hover{color:var(--ink);background:var(--wash)}
+.pricefield .inp button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.pricefield .note{display:block;margin-top:6px}
+
+/* badges: pixel emblems, never capsules */
+.badges{display:inline-flex;align-items:center;gap:6px;margin-left:8px;vertical-align:middle}
+.badges.named{margin-left:0;gap:var(--s2);flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--muted)}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s3)}
+.shelfitem{display:flex;gap:var(--s2);align-items:center}
+.shelfitem .note{max-width:220px}
+.row2 .badges{margin-left:6px}
+.rangepicker{user-select:none;-webkit-user-select:none}
+.pricefields{max-width:100%}
+.pricefield{min-width:0}
+.pricefield .inp{width:100%}
+.pricefield .inp input{min-width:0}
+
+/* header: network picker, positions link, wallet with avatar */
+.nav .btn.picker{padding:0 var(--s1);gap:6px;min-width:0}
+.nav .btn.wallet{gap:8px;padding:0 var(--s2) 0 4px;overflow:hidden}
+.nav .btn.wallet .portrait{margin:0}
+.nav .navlink{color:var(--muted);text-decoration:none;font-size:15px;line-height:22px;border-bottom:1px solid transparent;white-space:nowrap}
+.nav .navlink:hover{color:var(--ink)}
+.nav .navlink[aria-current]{color:var(--ink);border-bottom-color:var(--ink)}
+.netmenu{width:240px;padding:var(--s1)}
+.netitem{display:flex;align-items:center;gap:var(--s1);width:100%;background:none;border:0;padding:8px;cursor:pointer;font-size:15px;text-align:left;color:var(--ink)}
+.netitem:hover{background:var(--wash)}
+.netitem .check{margin-left:auto;font-size:13px}
+.netitem:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+
+.up{color:var(--up)}
+.down{color:var(--down)}
+.sumrow.total{font-weight:500;margin-top:4px;border-top:1px solid var(--line);padding-top:8px}
+.sumrow.total>span:first-child{color:var(--ink)}
+.strip6{grid-template-columns:1.2fr 1.2fr repeat(4,1fr)}
+.strip4{grid-template-columns:1.4fr repeat(3,1fr)}
+.cap6{margin:0 0 6px}
+
+/* header, second pass: one filled element, everything else plain text on one hover state */
+.nav .right{gap:0}
+.navitem,.nav nav a{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;margin:0 -8px;border:0;border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:15px;line-height:22px;text-decoration:none;cursor:pointer;white-space:nowrap}
+.navitem:hover,.nav nav a:hover{background:rgba(11,12,16,.05);color:var(--ink)}
+.navitem[aria-current],.nav nav a[aria-current]{color:var(--ink)}
+.nav nav a{border-bottom:0;margin:0 -4px}
+.nav nav a[aria-current]{box-shadow:inset 0 -1px 0 var(--ink)}
+.navitem:focus-visible,.nav nav a:focus-visible,.nav .btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.nav .gap20{margin-left:20px}
+.nav .gap24{margin-left:24px}
+.nav .btn.ink{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.nav .btn.ink:hover{background:#2e303a;border-color:#2e303a}
+.nav .btn.primary.sm{color:#fff}
+.nav .wallet .portrait canvas.px{width:20px!important;height:20px!important}
+.nav .wallet{color:var(--ink)}
+.nav .picker .down{font-size:15px}
+.nav .navitem .nn{font-size:14px}
+.nav .walletwrap{position:relative;display:inline-flex;align-items:center}
+.nav .navitem.forge{color:var(--muted)}
+.nav .navitem.forge:hover{color:var(--ink)}
+.nav nav{gap:var(--s3)}
+
+/* How it works */
+.idea{display:grid;grid-template-columns:1fr 24px 1fr 24px 1fr;gap:var(--s2);align-items:center;margin:var(--s4) 0 var(--s5)}
+.idea .panel{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1);min-width:0}
+.idea .panel p{font-size:15px;line-height:22px;max-width:240px}
+.idea .flow{justify-self:center}
+.howgrid{display:grid;grid-template-columns:200px minmax(0,640px);gap:var(--s5);align-items:start}
+.toc{position:sticky;top:80px;display:flex;flex-direction:column;gap:2px}
+.toc a{color:var(--muted);text-decoration:none;font-size:15px;line-height:22px;padding:4px 0}
+.toc a:hover{color:var(--ink)}
+.toc a[aria-current]{color:var(--ink);box-shadow:inset 2px 0 0 var(--ink);padding-left:10px;margin-left:-12px}
+.howbody section{margin-bottom:var(--s5);scroll-margin-top:80px}
+.howbody section>p{max-width:560px}
+.howbody .visual{margin-top:var(--s3)}
+.howbody h3.grp{font-size:13px;line-height:18px;color:var(--muted);margin:var(--s3) 0 var(--s1)}
+.risks{margin:var(--s2) 0 0;padding-left:var(--s3);display:grid;gap:var(--s1)}
+table.mini{margin-top:var(--s3);max-width:520px}
+.canvasless{display:none}
+canvas.px2{width:calc(var(--w)*2px)!important;height:calc(var(--h)*2px)!important}
+.walletrows{display:grid;gap:4px;max-width:360px;margin-top:var(--s2)}
+.walletrows .bal{display:flex;justify-content:space-between;align-items:center}
+.walletacts{display:flex;gap:var(--s3);margin-top:var(--s2)}
+@media (max-width:900px){.howgrid{grid-template-columns:1fr}.toc{position:static;flex-direction:row;flex-wrap:wrap;gap:var(--s2)}.idea{grid-template-columns:1fr}.idea .flow{transform:rotate(90deg)}}
+
+/* forge: one page, controls left, forge panel right */
+fieldset.forgeleft{border:0;padding:0;margin:0;min-width:0}
+fieldset.forgeleft.locked{opacity:.55;pointer-events:none}
+.build.forge .preview{top:80px;padding-bottom:var(--s2)}
+@media (min-width:901px){.build.forge .preview{max-height:calc(100vh - 100px);overflow:auto}}
+.forgesum{list-style:none;padding:0;margin:var(--s2) 0 0;display:grid;gap:4px;font-size:15px}
+.forgesum li.hm{display:flex;gap:8px;align-items:center;color:var(--muted)}
+
+/* How it works: one continuous scene */
+.scene{margin:var(--s4) 0 var(--s5)}
+.howscene{line-height:0}
+.howscene canvas{display:block;width:100%;height:auto;image-rendering:pixelated;image-rendering:crisp-edges}
+.captions{display:grid;grid-template-columns:36% 31% 33%;margin-top:var(--s1);font-size:15px;line-height:22px;color:var(--ink)}
+.captions span:nth-child(3){padding-left:0}

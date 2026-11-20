@@ -6,6 +6,8 @@ export type ReplaySummary = {
   name: string;
   /** Result vs holding at the end of the week, after fees, as a percentage. */
   resultPct: number;
+  /** What the example money ended at against what it started at, in percent: the plain change, before comparing with holding. */
+  changePct: number;
   /** Strategy fees earned in the week, in dollars (scaled to the replay's own size). */
   fees: number;
   rebalances: number;
@@ -40,6 +42,7 @@ export function replayFor(config: ConfigData, data: ReplayData, settings: Replay
   return {
     name: set.name,
     resultPct: (r.exitGross / r.exitHold - 1) * 100,
+    changePct: (r.value[r.value.length - 1] / r.value[0] - 1) * 100,
     fees: (r.strategyFees ?? 0) / 1e6,
     rebalances: r.rebalances,
     value: r.value,

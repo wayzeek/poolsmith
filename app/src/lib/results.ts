@@ -7,10 +7,19 @@ import type { StrategyView } from "./stats.ts";
  */
 export type ShownResult = { pct: number; source: "live" | "replay" } | null;
 
+/**
+ * One source per row, so a row never mixes a live figure with a replayed one: live when the strategy has a week of record
+ * and both its figures are known, otherwise the replayed week when its rules were replayed, otherwise whatever the open
+ * positions show.
+ */
+function sourceOf(view: StrategyView, replay: ReplaySummary | null): "live" | "replay" {
+  if (view.weeks >= 1 && view.resultPct !== null && view.changePct !== null) return "live";
+  return replay ? "replay" : "live";
+}
+
 export function shownResult(view: StrategyView, replay: ReplaySummary | null): ShownResult {
-  if (view.weeks >= 1 && view.resultPct !== null) return { pct: view.resultPct, source: "live" };
-  if (replay) return { pct: replay.resultPct, source: "replay" };
-  return null;
+  if (sourceOf(view, replay) === "replay") return { pct: (replay as ReplaySummary).resultPct, source: "replay" };
+  return view.weeks >= 1 && view.resultPct !== null ? { pct: view.resultPct, source: "live" } : null;
 }
 
 /** The sparkline's shared vertical range, so rows in one table compare: a $1,000 example, floor and ceiling. */
@@ -32,4 +41,10 @@ export function sparkDomain(replays: (ReplaySummary | null)[]): [number, number]
 export function exampleSeries(r: ReplaySummary, putIn = 1000) {
   const k = putIn / r.hold[0];
   return { strat: r.value.map((v) => v * k), hold: r.hold.map((v) => v * k), putIn };
+}
+
+/** The plain change in the money, net of the creator's cut, from the same source as shownResult. */
+export function shownChange(view: StrategyView, replay: ReplaySummary | null): { pct: number; source: "live" | "replay" } | null {
+  if (sourceOf(view, replay) === "replay") return { pct: (replay as ReplaySummary).changePct, source: "replay" };
+  return view.changePct !== null ? { pct: view.changePct, source: "live" } : null;
 }

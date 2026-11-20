@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { erc20Abi, formatEther, formatUnits } from "viem";
-import { useAccount, useBalance, useConnect, useDisconnect, useReadContract, useSwitchChain } from "wagmi";
+import { useAccount, useConnect, useSwitchChain } from "wagmi";
 import { MiniSmith, Portrait } from "./art";
-import { ETH_ICON, USDC_ICON } from "./ui";
-import { chainById, defaultChainId, explorerOf } from "@/lib/chains";
+import { ChainMark, WithSigns } from "./ui";
+import { chainById, defaultChainId, deployedChains, explorerOf } from "@/lib/chains";
+import { setPreferredChain } from "@/lib/preferred-chain";
 import { shortAddress, shortHash } from "@/lib/format";
-import { num } from "@/lib/copy";
 import { useDeployment, useMarket, useReplay } from "@/lib/hooks";
 import { FRESH_AGE } from "@/lib/oracle";
 import { useTx } from "@/lib/tx-provider";
@@ -37,63 +36,71 @@ const Logo = () => (
 
 const NAV = [
   { href: "/", label: "Strategies", match: (p: string) => p === "/" || p.startsWith("/strategy") },
-  { href: "/money", label: "Your money", match: (p: string) => p.startsWith("/money") },
-  { href: "/rankings", label: "Rankings", match: (p: string) => p.startsWith("/rankings") || p.startsWith("/smith") },
+  { href: "/leaderboard", label: "Leaderboard", match: (p: string) => p.startsWith("/leaderboard") },
   { href: "/how", label: "How it works", match: (p: string) => p.startsWith("/how") },
 ];
 
-function WalletMenu({ onClose }: { onClose: () => void }) {
-  const { address, chainId } = useAccount();
-  const { disconnect } = useDisconnect();
-  const { deployment, chainId: appChain } = useDeployment();
-  const [copied, setCopied] = useState(false);
-  const eth = useBalance({ address, chainId: appChain });
-  const usdc = useReadContract({ address: deployment?.usdc, abi: erc20Abi, functionName: "balanceOf", args: address ? [address] : undefined, chainId: appChain, query: { enabled: !!address && !!deployment } });
-  const explorer = explorerOf(appChain);
+const Chevron = () => (
+  <svg width="8" height="5" viewBox="0 0 8 5" shapeRendering="crispEdges" aria-hidden="true" fill="var(--muted)">
+    <rect x="0" y="0" width="2" height="1" /><rect x="6" y="0" width="2" height="1" /><rect x="1" y="1" width="2" height="1" /><rect x="5" y="1" width="2" height="1" /><rect x="2" y="2" width="4" height="1" /><rect x="3" y="3" width="2" height="1" />
+  </svg>
+);
+
+/** A small chain picker: the current network's mark and a chevron. The menu lists the supported networks. */
+function NetworkPicker() {
+  const { isConnected } = useAccount();
+  const { chainId, wrongChain } = useDeployment();
+  const { switchChain } = useSwitchChain();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("button")?.focus();
-  }, []);
-  if (!address) return null;
+    if (!open) return;
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (setOpen(false), ref.current?.querySelector("button")?.focus());
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const choose = (id: number) => {
+    setError(null);
+    if (!isConnected) {
+      setPreferredChain(id);
+      setOpen(false);
+      return;
+    }
+    // The menu stays open if the wallet declines or cannot switch, with a plain note.
+    switchChain({ chainId: id }, { onSuccess: () => setOpen(false), onError: () => setError("Your wallet didn't switch.") });
+  };
+  // A disclosure, not an ARIA menu: a button that opens a short list of buttons, the current one marked with aria-current.
+  const others = wrongChain ? deployedChains.filter((c) => c.id !== defaultChainId) : deployedChains;
   return (
-    <div className="wmenu" id="wmenu" ref={ref}>
-      <p className="note">Connected on {chainById(chainId ?? appChain)?.name ?? "an unsupported network"}</p>
-      <div className="creatorcell" style={{ margin: "var(--s1) 0" }}>
-        <Portrait address={address} />
-        <p className="nn" style={{ fontSize: 12, lineHeight: "18px", wordBreak: "break-all" }}>{address}</p>
-      </div>
-      <div className="bal">
-        <span className="tokpair">{ETH_ICON}ETH</span>
-        <span className="nn">{eth.data ? Number(formatEther(eth.data.value)).toFixed(4) : "…"}</span>
-      </div>
-      <div className="bal">
-        <span className="tokpair">{USDC_ICON}USDC</span>
-        <span className="nn">{usdc.data !== undefined ? num(Number(formatUnits(usdc.data, 6)), 2) : "…"}</span>
-      </div>
-      <div className="acts">
-        <button
-          onClick={() => {
-            void navigator.clipboard?.writeText(address);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          {copied ? "Copied" : "Copy address"}
-        </button>
-        {explorer ? (
-          <a href={`${explorer}/address/${address}`} target="_blank" rel="noopener">
-            View on explorer ↗
-          </a>
-        ) : null}
-        <button
-          onClick={() => {
-            disconnect();
-            onClose();
-          }}
-        >
-          Disconnect
-        </button>
-      </div>
+    <div className="walletwrap" ref={ref} onBlur={(e) => { if (open && !ref.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
+      <button className="navitem picker" aria-expanded={open} aria-label={wrongChain ? "Wrong network, switch" : `Network: ${chainById(chainId)?.name}`} onClick={() => setOpen((v) => !v)}>
+        {wrongChain ? <span className="down">Wrong network</span> : <ChainMark chainId={chainId} />}
+        <Chevron />
+      </button>
+      {open ? (
+        <div className="wmenu netmenu">
+          {wrongChain ? (
+            <button className="netitem" onClick={() => choose(defaultChainId)}>
+              <ChainMark chainId={defaultChainId} />
+              <span>Switch to {chainById(defaultChainId)?.name}</span>
+            </button>
+          ) : null}
+          {others.map((c) => (
+            <button key={c.id} className="netitem" aria-current={c.id === chainId && !wrongChain ? "true" : undefined} onClick={() => choose(c.id)}>
+              <ChainMark chainId={c.id} />
+              <span>{c.name}</span>
+              {c.id === chainId && !wrongChain ? <span className="check" aria-hidden="true">✓</span> : null}
+            </button>
+          ))}
+          {error ? <p className="msg" role="status" style={{ padding: "4px 8px" }}>{error}</p> : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -101,41 +108,9 @@ function WalletMenu({ onClose }: { onClose: () => void }) {
 export function Header() {
   const pathname = usePathname();
   const { address, isConnected } = useAccount();
-  const { chainId, wrongChain } = useDeployment();
   const { connect, connectors, error: connectError, reset } = useConnect();
-  const { switchChain } = useSwitchChain();
   const [menu, setMenu] = useState(false);
-  const [wmenu, setWmenu] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => setMenu(false), [pathname]);
-  useEffect(() => {
-    if (!wmenu) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setWmenu(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setWmenu(false);
-        document.getElementById("walletbtn")?.focus();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [wmenu]);
-
-  const netName = chainById(chainId)?.name ?? "Unknown network";
-  const net = wrongChain ? (
-    <button className="btn primary sm" onClick={() => switchChain({ chainId: defaultChainId })}>
-      Switch to {chainById(defaultChainId)?.name}
-    </button>
-  ) : (
-    <span className="net">{netName}</span>
-  );
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 0);
@@ -161,22 +136,32 @@ export function Header() {
           </nav>
         </div>
         <div className="right">
-          <Link className="btn quiet sm" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
-            Create a strategy
-          </Link>
-          {net}
+          {/* One filled element: Forge a strategy when connected, Connect wallet when not. Everything else is plain text. */}
           {isConnected && address ? (
-            <div className="walletwrap" ref={wrapRef}>
-              <button className="btn quiet sm wallet nn" id="walletbtn" aria-expanded={wmenu} aria-haspopup="true" onClick={() => setWmenu((v) => !v)}>
-                {shortAddress(address)}
-              </button>
-              {wmenu ? <WalletMenu onClose={() => setWmenu(false)} /> : null}
-            </div>
+            <Link className="btn ink sm" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+              Forge a strategy
+            </Link>
+          ) : (
+            <Link className="navitem forge" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+              Forge a strategy
+            </Link>
+          )}
+          <span className="gap24"><NetworkPicker /></span>
+          {isConnected && address ? (
+            <>
+              <Link className="navitem gap20" href="/positions" aria-current={pathname.startsWith("/positions") ? "page" : undefined}>
+                My positions
+              </Link>
+              <Link className="navitem gap20 wallet" href={`/smith/${address}`} aria-label={`Your page, ${shortAddress(address)}`}>
+                <Portrait address={address} />
+                <span className="nn">{shortAddress(address)}</span>
+              </Link>
+            </>
           ) : (
             <>
-              {connectError ? <span className="note">No wallet found in this browser.</span> : null}
+              {connectError ? <span className="note gap20">No wallet found.</span> : null}
               <button
-                className="btn primary sm wallet"
+                className="btn primary sm gap20"
                 onClick={() => {
                   reset();
                   connect({ connector: connectors[0] });
@@ -231,19 +216,15 @@ export function Footer() {
     <footer>
       <div className="wrap">
         {deployment ? (
-          <p style={{ marginBottom: "var(--s1)" }}>
-            Contracts: vault {link(deployment.vault)}, hook {link(deployment.hook)}. Immutable, tested, not audited.
+          <p>
+            Vault {link(deployment.vault)} · Hook {link(deployment.hook)} · Immutable, tested, not audited.
           </p>
         ) : null}
-        <p>
-          {week ? `Replayed results come from mainnet prices and trades for ${week}, scaled to Poolsmith's size: a model, not live results. ` : ""}
-          Everything else is read from the vault on {chainById(chainId)?.name ?? "this network"}, with ETH priced at the vault&apos;s own price source.
-        </p>
         {week ? (
           <details className="why" style={{ marginTop: "var(--s1)" }}>
-            <summary>Limits of the replay</summary>
+            <summary>About the replay</summary>
             <p>
-              Trading flow is mainnet&apos;s, scaled down, and arbitrage may be counted twice, which pushes results down. Values use the Chainlink price, which can lag the market by up to 0.5%. Gas for moves is estimated without the layer-1 data fee. Other people&apos;s tokens in the pool and real trading apps are not modelled.
+              Replayed figures use mainnet prices and trades for {week}, scaled to Poolsmith&apos;s size. A model, not live results. Arbitrage may be counted twice, the Chainlink price can lag by up to 0.5%, and move gas leaves out the layer-1 fee.
             </p>
           </details>
         ) : null}
@@ -288,7 +269,7 @@ export function Toast() {
       <div>
         <b>{head}</b>
         <span className="muted">
-          {toast.message}
+          <WithSigns text={toast.message} />
           {link}
           {toast.status === "fail" && toast.plan ? (
             <>

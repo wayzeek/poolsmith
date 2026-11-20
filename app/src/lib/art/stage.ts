@@ -26,7 +26,7 @@ const LAYOUTS: Record<StageKind, Layout> = {
 const JIT = [0, 1, 2, 3].map((f) => Array.from({ length: 48 }, (_, i) => Math.round(Math.sin(i * 1.7 + f * 2.1) * 1.4 + Math.sin(i * 0.6 + f * 1.3) * 1.1)));
 
 /** The smith, drawn from the ground line up. `pose` 0 rests, 1 lifts the hammer, 2 strikes. */
-function smithSprite(b: Buf, sx: number, gy: number, pose: number, apron: number) {
+export function smithSprite(b: Buf, sx: number, gy: number, pose: number, apron: number) {
   b.rect(sx - 4, gy - 11, 4, 8, 0);
   b.rect(sx + 1, gy - 11, 4, 8, 0);
   b.rect(sx - 5, gy - 3, 5, 3, 0);

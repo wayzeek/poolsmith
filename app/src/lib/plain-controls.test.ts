@@ -1,18 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BAND_MAX_PCT, BAND_MIN_PCT, COOLDOWN_SECONDS, MAX_MOVES_PER_DAY, STEPS, bandToStep, floorToStep, frequencyToStep, setBandStep, setFrequencyStep, stepToBand, stepToFloor, stepToFrequency } from "./plain-controls.ts";
+import { COOLDOWN_SECONDS, MAX_MOVES_PER_DAY, STEPS, floorToStep, frequencyToStep, setBandTicks, setFrequencyStep, stepToFloor, stepToFrequency } from "./plain-controls.ts";
 import { formFromConfig, parseForm, PRESETS } from "./rules-form.ts";
-import { ticksToPct } from "./rules.ts";
-
-test("the band slider runs from wide and calm to narrow and busy, and the demo bands sit inside it", () => {
-  assert.ok(BAND_MIN_PCT < 1.5 && BAND_MAX_PCT > 15 && BAND_MAX_PCT < 16);
-  assert.equal(stepToBand(0), BAND_MAX_PCT);
-  assert.ok(Math.abs(stepToBand(STEPS) - BAND_MIN_PCT) < 1e-9);
-  const calm = bandToStep(ticksToPct(PRESETS.calm.config.halfWidth));
-  const active = bandToStep(ticksToPct(PRESETS.active.config.halfWidth));
-  assert.ok(0 < calm && calm < active && active < STEPS);
-  assert.ok(Math.abs(bandToStep(stepToBand(37)) - 37) <= 1);
-});
 
 test("frequency runs from once a day to once per price update, with one rule for the wait", () => {
   assert.equal(MAX_MOVES_PER_DAY, 33);
@@ -33,10 +22,11 @@ test("the floor slider's low end is the smallest share the vault accepts and its
 
 test("moving the band slider carries the trigger along, and the frequency slider sets limit and wait together", () => {
   const start = formFromConfig(PRESETS.active.config);
-  const wider = setBandStep(start, 10);
+  const wider = setBandTicks(start, 500);
   const p = parseForm(wider);
   assert.deepEqual(p.errors, {});
-  assert.equal(p.rules!.trigger, p.rules!.halfWidth);
+  assert.equal(p.rules!.halfWidth, 500);
+  assert.equal(p.rules!.trigger, 500);
   const often = parseForm(setFrequencyStep(wider, STEPS)).rules!;
   assert.equal(often.maxRebalancesPerDay, MAX_MOVES_PER_DAY);
   assert.equal(often.cooldown, COOLDOWN_SECONDS);
@@ -48,5 +38,5 @@ test("moving the band slider carries the trigger along, and the frequency slider
 
 test("a trigger the creator set stays put when the band moves", () => {
   const f = { ...formFromConfig({ ...PRESETS.active.config, trigger: 100 }) };
-  assert.equal(parseForm(setBandStep(f, 0)).rules!.trigger, 100);
+  assert.equal(parseForm(setBandTicks(f, 500)).rules!.trigger, 100);
 });

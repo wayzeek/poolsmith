@@ -21,6 +21,10 @@ export type Position = {
   usdc: number;
   /** Creator's cut if everything were withdrawn now. */
   cutNow: number;
+  /** What the position is worth against what was put in, in percent: the plain change in your money. */
+  changePct: number | null;
+  /** False when no deposit could be read, so "put in" is only today's holding value and there is no change to report. */
+  putInKnown: boolean;
   /** Result against holding as a percentage, after the creator's cut, or null with nothing held. */
   resultPct: number | null;
 };
@@ -53,14 +57,20 @@ export function positionOf(
   const frac = Number(a.shares) / Number(s.totalShares);
   const have = frac * valueOf(assets, price);
   const exit = estimateExit(s, a, assets, price, a.shares, unpriced);
+  const put = putInValue(deposits, Number(a.basis0), Number(a.basis1), price);
+  const known = deposits.some((d) => d.amount0 * d.price + d.amount1 > 0);
+  const cut = exit?.royalty ?? 0;
   return {
-    putIn: usdOf(putInValue(deposits, Number(a.basis0), Number(a.basis1), price)),
+    putIn: usdOf(put),
+    putInKnown: known,
     hold: usdOf(hold),
     have: usdOf(have),
     eth: (frac * assets.eth) / 1e18,
     usdc: (frac * assets.usdc) / 1e6,
     cutNow: usdOf(exit?.royalty ?? 0),
-    resultPct: hold > 0 ? ((have - (exit?.royalty ?? 0)) / hold - 1) * 100 : null,
+    // Both figures are net of the creator's cut, so they reconcile: what you would keep against what you put in, and against holding.
+    changePct: known && put > 0 ? ((have - cut) / put - 1) * 100 : null,
+    resultPct: hold > 0 ? ((have - cut) / hold - 1) * 100 : null,
   };
 }
 

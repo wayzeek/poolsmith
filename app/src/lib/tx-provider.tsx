@@ -6,7 +6,6 @@ import { useAccount, useConfig } from "wagmi";
 import { getAccount, getCapabilities, sendCalls, switchChain, waitForCallsStatus, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import type { Abi, Hex, Log } from "viem";
 import { capabilitiesFor, supportsAtomic } from "./batch.ts";
-import { allChains } from "./chains.ts";
 import { explain, isRejection, isTimeout, type Call } from "./tx.ts";
 
 export type Plan = {
@@ -53,8 +52,6 @@ export function useTx(): Ctx {
   return c;
 }
 
-const networkName = (id: number) => allChains.find((c) => c.id === id)?.name ?? "the network";
-
 /** How long a finished toast stays before it hides itself. A courtesy, long enough to read a sentence and a link. */
 const TOAST_HIDE_MS = 9000;
 
@@ -89,14 +86,14 @@ export function TxProvider({ children }: { children: ReactNode }) {
       busy.current = true;
       const id = ++seq.current;
       if (hideTimer.current) clearTimeout(hideTimer.current);
-      const pendingText = `${plan.pending} Waiting for confirmation on ${networkName(plan.chainId)}.`;
+      const pendingText = `${plan.pending} Waiting for confirmation.`;
       if (!isConnected) {
         busy.current = false;
         setToast({ id, status: "fail", message: "Connect a wallet first.", chainId: plan.chainId, hidden: false, plan });
         return null;
       }
       setToast({ id, status: "pending", message: pendingText, chainId: plan.chainId, hidden: false, plan });
-      const stillConfirming = () => patch(id, { message: `${plan.pending} Still confirming on ${networkName(plan.chainId)}. This can take a while; your wallet shows the latest.` });
+      const stillConfirming = () => patch(id, { message: `${plan.pending} Still confirming. This can take a while.` });
       /** Waits until `f` settles, however long that takes: a slow chain is not a failed transaction. */
       const patiently = async <T,>(f: () => Promise<T>): Promise<T> => {
         for (;;) {
@@ -150,7 +147,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
         hideTimer.current = setTimeout(() => patch(id, { hidden: true }), TOAST_HIDE_MS);
         return result;
       } catch (e) {
-        if (isRejection(e)) patch(id, { status: "rejected", message: "You rejected the request in your wallet. Nothing was sent and nothing was spent.", hidden: false });
+        if (isRejection(e)) patch(id, { status: "rejected", message: "You rejected the request. Nothing was sent.", hidden: false });
         else patch(id, { status: "fail", message: `${plan.fail} ${explain(e)}`, hidden: false });
         return null;
       } finally {

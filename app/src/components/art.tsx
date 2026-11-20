@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Buf, paintBuf, rotateBuf } from "@/lib/art/buf";
 import { hallmarkMarks, pieceBuf, portraitBuf, type PieceRules } from "@/lib/art/pieces";
 import { miniSmith, Stage, type StageKind } from "@/lib/art/stage";
+import { HowScene } from "@/lib/art/scene";
 
 /* ---- hallmark: four stamps, each a solid shape with one glyph punched out ---- */
 const SHAPES: ((x: number, y: number) => React.ReactElement)[] = [
@@ -97,7 +98,7 @@ export type StageProps = {
   finishId?: string | null;
   /** The ETH price source is out of date: the forge burns low. */
   stale?: boolean;
-  scale?: 3 | 4;
+  scale?: 2 | 3 | 4;
 };
 
 export function StageCanvas({ kind, piece, hammering, finishId, stale, scale = 3 }: StageProps) {
@@ -122,6 +123,7 @@ export function StageCanvas({ kind, piece, hammering, finishId, stale, scale = 3
 
   useEffect(() => {
     stage.current?.cv.classList.toggle("px4", scale === 4);
+    stage.current?.cv.classList.toggle("px2", scale === 2);
   }, [scale, kind]);
   useEffect(() => {
     if (stage.current) stage.current.hammering = !!hammering;
@@ -173,4 +175,32 @@ export function MiniSmith() {
     return () => clearInterval(t);
   }, []);
   return <span className="mini" aria-hidden="true"><canvas ref={ref} /></span>;
+}
+
+/**
+ * The "How it works" scene: one drawing on one ground line. `ahead` tips the scale and decides whether the purse gets a
+ * coin. Under reduced motion it is static.
+ */
+export function HowSceneCanvas({ ahead }: { ahead: boolean }) {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<HowScene | null>(null);
+  useEffect(() => {
+    const sc = new HowScene(reducedMotion());
+    scene.current = sc;
+    host.current?.replaceChildren(sc.cv);
+    if (reducedMotion()) {
+      sc.setAhead(true);
+      sc.draw(performance.now());
+      return () => void (scene.current = null);
+    }
+    const t = setInterval(() => sc.tick(performance.now()), 70);
+    return () => {
+      clearInterval(t);
+      scene.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    scene.current?.setAhead(ahead);
+  }, [ahead]);
+  return <div className="howscene" ref={host} role="img" aria-label="A smith forges a blade, a pool earns trading fees, and a scale compares your money with holding" />;
 }
