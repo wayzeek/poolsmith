@@ -100,7 +100,7 @@ Each strategy's keeper budget is set to the share of fees its expected rebalance
 ## Open problems
 
 - **Cold start and routing.** The pool starts empty and must win flow from the large ETH/USDC pools. Uniswap's router routes no hooks on Unichain Sepolia, and on mainnet a hook with swap callbacks or dynamic fees needs Uniswap Labs' allowlist review (verified source, not upgradeable, not extractive), which this hook is built to meet. Go-to-market: start with new tokens that have no dominant pool, then seek allowlisting. Aggregator hooks pull outside liquidity into v4 and do not help here.
-- **ETH/USDC is a hard pair for LPs.** Most strategies may trail holding; the fee engine reduces arbitrage leakage but does not remove it. The demo shows one strategy beating holding and one trailing.
+- **ETH/USDC is a hard pair for LPs.** Most strategies may trail holding; the fee engine reduces arbitrage leakage but does not remove it. In both replayed weeks both demo strategies trail holding.
 - **Oracle lag.** Chainlink updates on a 0.5% move or daily, so in fast markets the guard can refuse rebalances exactly when they are needed. v1 checks only that answers are positive and within the heartbeat; round completeness, price bounds and an L2 sequencer-uptime check are not yet applied.
 - **Slow JIT.** No finite lock makes it impossible to park liquidity before a predictable trade; the one-block lock only removes the single-swap version.
 - **Immutable means bugs are immutable.** No pause and no upgrade; withdrawals always work, and fixes ship as new versions depositors move to.
