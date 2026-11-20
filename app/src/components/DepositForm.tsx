@@ -11,6 +11,7 @@ import { strategyAssets } from "@/lib/liquidity";
 import type { StrategyData } from "@/lib/types";
 import { useSend } from "@/lib/tx";
 import { SLIPPAGE_RULE, minusBps, slippageBps } from "@/lib/slippage";
+import { PushedNotice } from "./PushedNotice";
 
 function parse(fn: () => bigint): bigint | null {
   try {
@@ -138,7 +139,8 @@ export function DepositForm({ strategy }: { strategy: StrategyData }) {
             </p>
           </div>
           <div className="field">
-            <button className="btn" type="submit" disabled={invalid || !address || state.status === "working"}>
+            <PushedNotice market={market.data} />
+            <button className="btn" type="submit" disabled={invalid || !address || !!market.data?.poolLooksPushed || state.status === "working"}>
               Deposit
             </button>
             {!address && <p className="hint">Connect a wallet to deposit.</p>}

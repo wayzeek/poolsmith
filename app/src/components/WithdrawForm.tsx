@@ -8,6 +8,7 @@ import { TxStatus } from "./TxStatus";
 import { fmtEth, fmtSignedUsdc, resultTone, fmtUsdc } from "@/lib/format";
 import { estimateExit } from "@/lib/exit";
 import { useAccountIn, useDeployment, useMarket } from "@/lib/hooks";
+import { PushedNotice } from "./PushedNotice";
 import { strategyAssets, valueOf } from "@/lib/liquidity";
 import type { StrategyData } from "@/lib/types";
 import { useSend } from "@/lib/tx";
@@ -168,9 +169,10 @@ export function WithdrawForm({ strategy }: { strategy: StrategyData }) {
             </dl>
           )}
           <div className="field">
-            <button className="btn" type="submit" disabled={shares === 0n || !slipOk || !minsOk || state.status === "working"}>
+            <button className="btn" type="submit" disabled={shares === 0n || !slipOk || !minsOk || !!m?.poolLooksPushed || state.status === "working"}>
               Withdraw
             </button>
+            <PushedNotice market={m} />
             <p className="hint">Figures are estimates at the oracle price. The vault settles the royalty at its own reading when you withdraw, in a later block than your last deposit.</p>
             <TxStatus state={state} />
           </div>

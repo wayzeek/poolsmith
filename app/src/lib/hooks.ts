@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient } from "wagmi";
 import type { Address, PublicClient } from "viem";
 import { defaultChainId, deployments, type Deployment } from "./chains";
-import {
+import { loadFees,
   loadAccount,
   loadAllStrategies,
   loadOracle,
@@ -13,6 +13,7 @@ import {
   loadStrategy,
 } from "./chain-data";
 import { priceFromX96, sqrtFromPriceX96 } from "./liquidity.ts";
+import { looksPushed } from "./pushed.ts";
 
 /** The chain the app reads from: the wallet's chain when Poolsmith is deployed there, otherwise the default. */
 export function useDeployment() {
@@ -81,7 +82,13 @@ export type Market = {
   sqrtPool: number;
   /** Staleness in millionths of a heartbeat (1e6 = one heartbeat); Infinity with no reading. */
   staleness: number;
+  /** True when the pool price is further from a fresh oracle price than the oracle can lag plus the pool's fees. */
+  poolLooksPushed: boolean;
+  /** Pool price relative to the oracle price, minus one; null when either is missing. */
+  poolGap: number | null;
 };
+
+
 
 /** Oracle price and pool price together, so withdrawals can still be estimated when the oracle has no reading. */
 export function useMarket() {
@@ -91,20 +98,36 @@ export function useMarket() {
     enabled: !!ctx,
     refetchInterval: 15_000,
     queryFn: async (): Promise<Market | null> => {
-      const oracle = await loadOracle(ctx!.client, ctx!.deployment);
-      const pool = await loadPoolSqrtPrice(ctx!.client, ctx!.deployment);
+      const [oracle, pool, fees] = await Promise.all([
+        loadOracle(ctx!.client, ctx!.deployment),
+        loadPoolSqrtPrice(ctx!.client, ctx!.deployment),
+        loadFees(ctx!.client, ctx!.deployment),
+      ]);
       if (oracle) {
+        const price = priceFromX96(oracle.priceX96);
+        const sqrtPool = pool ? Number(pool) / 2 ** 96 : sqrtFromPriceX96(oracle.priceX96);
+        const fresh = Number(oracle.age) <= 1_000_000;
         return {
-          price: priceFromX96(oracle.priceX96),
+          price,
           priceX96: oracle.priceX96,
           hasOracle: true,
-          sqrtPool: pool ? Number(pool) / 2 ** 96 : sqrtFromPriceX96(oracle.priceX96),
+          sqrtPool,
           staleness: Number(oracle.age),
+          poolGap: pool ? (sqrtPool * sqrtPool) / price - 1 : null,
+          poolLooksPushed: !!pool && fresh && looksPushed(sqrtPool * sqrtPool, price, fees),
         };
       }
       if (!pool) return null;
       const sqrt = Number(pool) / 2 ** 96;
-      return { price: sqrt * sqrt, priceX96: 0n, hasOracle: false, sqrtPool: sqrt, staleness: Infinity };
+      return {
+        price: sqrt * sqrt,
+        priceX96: 0n,
+        hasOracle: false,
+        sqrtPool: sqrt,
+        staleness: Infinity,
+        poolGap: null,
+        poolLooksPushed: false,
+      };
     },
   });
 }

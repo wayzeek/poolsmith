@@ -1,6 +1,6 @@
 import { getAbiItem, parseAbi, type Address, type PublicClient } from "viem";
 import { keccak256, encodeAbiParameters, concatHex, pad, toHex } from "viem";
-import { vaultAbi } from "@poolsmith/abi";
+import { hookAbi, vaultAbi } from "@poolsmith/abi";
 import type { Deployment } from "./chains";
 import type { AccountData, StrategyData } from "./types.ts";
 
@@ -48,6 +48,16 @@ export async function loadOracle(client: PublicClient, d: Deployment): Promise<{
     // The vault returns price 0 (and a maximal age) rather than reverting when a feed is broken.
     if (priceX96 === 0n) return null;
     return { priceX96, age };
+  } catch {
+    return null;
+  }
+}
+
+/** The hook's current fees in millionths: `sell` for selling ETH (bid), `buy` for buying it (ask). Null if unreadable. */
+export async function loadFees(client: PublicClient, d: Deployment): Promise<{ sell: number; buy: number } | null> {
+  try {
+    const [sell, buy] = await client.readContract({ address: d.hook, abi: hookAbi, functionName: "getFee" });
+    return { sell: Number(sell), buy: Number(buy) };
   } catch {
     return null;
   }
