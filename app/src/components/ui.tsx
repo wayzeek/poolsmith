@@ -106,19 +106,58 @@ export function LoadError({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
-export const ETH_ICON = (
-  <svg className="tok" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-    <circle cx="10" cy="10" r="10" fill="var(--ink)" />
-    <path d="M10 3.5 5.6 10.2 10 12.8 14.4 10.2Z" fill="var(--paper)" />
-    <path d="M10 13.8 5.6 11.2 10 16.5 14.4 11.2Z" fill="var(--paper)" fillOpacity=".7" />
-  </svg>
-);
-export const USDC_ICON = (
-  <svg className="tok" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-    <circle cx="10" cy="10" r="10" fill="#b9bac2" />
-    <path d="M12.3 7.6c-.3-.9-1.2-1.4-2.3-1.4-1.3 0-2.2.6-2.2 1.6 0 2.2 4.6.9 4.6 3.2 0 1-.9 1.7-2.3 1.7-1.2 0-2.2-.5-2.5-1.5M10 5v10" stroke="var(--ink)" strokeWidth="1.3" fill="none" strokeLinecap="round" />
-  </svg>
-);
+/* Token marks drawn as 10x10 pixel art, in the same hand as the anvil and the smith. */
+const COIN = [
+  "...####...",
+  ".########.",
+  ".########.",
+  "##########",
+  "##########",
+  "##########",
+  "##########",
+  ".########.",
+  ".########.",
+  "...####...",
+];
+const ETH_GLYPH = [
+  "..........",
+  "....##....",
+  "....##....",
+  "...####...",
+  "..######..",
+  "...####...",
+  "..#.##.#..",
+  "...####...",
+  "....##....",
+  "..........",
+];
+const USDC_GLYPH = [
+  "..........",
+  "..........",
+  ".....#....",
+  "...####...",
+  "...#.#....",
+  "...####...",
+  ".....##...",
+  "...####...",
+  ".....#....",
+  "..........",
+];
+function pixels(grid: string[], fill: string) {
+  return grid.flatMap((row, y) =>
+    [...row].map((c, x) => (c === "#" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={fill} /> : null)),
+  );
+}
+function pixelToken(coin: string, glyph: string[], glyphFill: string) {
+  return (
+    <svg className="tok" width="20" height="20" viewBox="0 0 10 10" shapeRendering="crispEdges" aria-hidden="true">
+      {pixels(COIN, coin)}
+      {pixels(glyph, glyphFill)}
+    </svg>
+  );
+}
+export const ETH_ICON = pixelToken("var(--ink)", ETH_GLYPH, "var(--paper)");
+export const USDC_ICON = pixelToken("#b9bac2", USDC_GLYPH, "var(--ink)");
 
 /** An address as a link to the explorer when the chain has one, otherwise plain mono text. */
 export function AddressLink({ address, chainId, full = false }: { address: string; chainId: number; full?: boolean }) {

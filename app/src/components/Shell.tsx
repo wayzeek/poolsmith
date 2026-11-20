@@ -130,7 +130,7 @@ export function Header() {
 
   const netName = chainById(chainId)?.name ?? "Unknown network";
   const net = wrongChain ? (
-    <button className="net netbtn" onClick={() => switchChain({ chainId: defaultChainId })}>
+    <button className="btn primary sm" onClick={() => switchChain({ chainId: defaultChainId })}>
       Switch to {chainById(defaultChainId)?.name}
     </button>
   ) : (
