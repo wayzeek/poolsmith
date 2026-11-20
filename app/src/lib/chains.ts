@@ -1,0 +1,45 @@
+import { defineChain, type Address } from "viem";
+import { unichainSepolia } from "viem/chains";
+import { createConfig, http, injected } from "wagmi";
+import generated from "../generated/deployments.json";
+
+export type Deployment = {
+  vault: Address;
+  hook: Address;
+  zapper: Address;
+  usdc: Address;
+  poolManager: Address;
+  swapRouter?: Address;
+  ethUsdFeed?: Address;
+  usdcUsdFeed?: Address;
+  /** Block the vault was deployed in, if the deployment file records it; log queries start there. */
+  deployBlock?: number;
+};
+
+export const localChain = defineChain({
+  id: 31337,
+  name: "Local anvil",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: [process.env.NEXT_PUBLIC_LOCAL_RPC ?? "http://127.0.0.1:8545"] } },
+});
+
+export const allChains = [localChain, unichainSepolia] as const;
+
+/** Deployments by chain id; a chain without a deployment file is simply absent. */
+export const deployments: Record<number, Deployment | undefined> = generated as Record<number, Deployment>;
+
+export const deployedChains = allChains.filter((c) => deployments[c.id]);
+
+const preferred = Number(process.env.NEXT_PUBLIC_DEFAULT_CHAIN ?? 0);
+export const defaultChainId: number =
+  (deployments[preferred] && preferred) || deployedChains[0]?.id || unichainSepolia.id;
+
+export const wagmiConfig = createConfig({
+  chains: allChains,
+  connectors: [injected()],
+  transports: {
+    [localChain.id]: http(undefined, { batch: true }),
+    [unichainSepolia.id]: http(undefined, { batch: true }),
+  },
+  ssr: true,
+});
