@@ -58,3 +58,20 @@ export function bandLabel(halfWidth: number): string {
   const u = fmtPct(up);
   return d === u ? `±${u}%` : `−${d}% / +${u}%`;
 }
+
+/**
+ * Before fees, how a band's money compares with holding after ETH moves `movePct` percent with the band left in place,
+ * in percent. Standard concentrated-liquidity value for a band centred on today's price (P0 = 1, liquidity 1): inside
+ * the band the money is worth 2√P − √Pa − P/√Pb; past an edge it is all one token and stops changing with price; holding
+ * what went in is worth x0·P + y0.
+ */
+export function vsHoldingAfterMove(halfWidth: number, movePct: number): number {
+  const sa = Math.pow(1.0001, -halfWidth / 2);
+  const sb = Math.pow(1.0001, halfWidth / 2);
+  const x0 = 1 - 1 / sb;
+  const y0 = 1 - sa;
+  const p = 1 + movePct / 100;
+  const sp = Math.min(sb, Math.max(sa, Math.sqrt(p)));
+  const band = sp >= sb ? sb - sa : sp <= sa ? p * (1 / sa - 1 / sb) : 2 * sp - sa - (sp * sp) / sb;
+  return (band / (x0 * p + y0) - 1) * 100;
+}

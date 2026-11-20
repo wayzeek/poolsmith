@@ -2,41 +2,65 @@
 
 import { useEffect, useRef } from "react";
 import { Buf, paintBuf, rotateBuf } from "@/lib/art/buf";
-import { hallmarkMarks, pieceBuf, portraitBuf, type PieceRules } from "@/lib/art/pieces";
+import { hallmarkMarks, pieceBuf, portraitBuf, type Headwear, type PieceRules } from "@/lib/art/pieces";
+import { useCreatorRank } from "@/lib/hooks";
+import type { CreatorRank } from "@/lib/stats";
 import { miniSmith, Stage, type StageKind } from "@/lib/art/stage";
 import { HowScene } from "@/lib/art/scene";
+import { Tip } from "./Tip";
 
-/* ---- hallmark: four stamps, each a solid shape with one glyph punched out ---- */
-const SHAPES: ((x: number, y: number) => React.ReactElement)[] = [
-  (x, y) => <circle cx={x + 5} cy={y + 5} r={4.8} />,
-  (x, y) => <rect x={x + 0.4} y={y + 0.4} width={9.2} height={9.2} />,
-  (x, y) => <polygon points={`${x + 5},${y} ${x + 10},${y + 5} ${x + 5},${y + 10} ${x},${y + 5}`} />,
-  (x, y) => <polygon points={`${x + 5},${y + 0.4} ${x + 9.8},${y + 9.4} ${x + 0.2},${y + 9.4}`} />,
+const HEADWEAR: Record<CreatorRank | "none", Headwear> = { none: "none", Apprentice: "bandana", Journeyman: "goggles", Master: "helmet" };
+/** The gear a rank wears, for showing ranks without a real smith. */
+export const gearOf = (rank: CreatorRank): Headwear => HEADWEAR[rank];
+
+/* ---- hallmark: four pixel punches in a 2 by 2 block, each a solid shape with one glyph knocked out ---- */
+const PUNCH: { m: string[]; at: [number, number] }[] = [
+  { m: [".#####.", "#######", "#######", "#######", "#######", "#######", ".#####."], at: [2, 2] },
+  { m: ["..###..", ".#####.", "#######", "#######", "#######", ".#####.", "..###.."], at: [2, 2] },
+  { m: ["#######", "#######", "#######", "#######", ".#####.", "..###..", "...#..."], at: [2, 1] },
+  { m: ["...#...", "..###..", ".#####.", "#######", "#######", "#######", "#######"], at: [2, 3] },
 ];
-const GLYPHS: ((x: number, y: number) => React.ReactElement)[] = [
-  (x, y) => <circle cx={x + 5} cy={y + 5.6} r={1.5} />,
-  (x, y) => <rect x={x + 2.8} y={y + 4.9} width={4.4} height={1.4} />,
-  (x, y) => <rect x={x + 4.3} y={y + 3} width={1.4} height={4.8} />,
-  (x, y) => <path d={`M${x + 2.9} ${y + 5.6}h4.2M${x + 5} ${y + 3.5}v4.2`} strokeWidth={1.3} fill="none" />,
-  (x, y) => <circle cx={x + 5} cy={y + 5.6} r={1.9} fill="none" strokeWidth={1.1} />,
+const KNOCK: string[][] = [
+  ["...", ".#.", "..."],
+  [".#.", "###", ".#."],
+  ["#.#", ".#.", "#.#"],
+  ["###", "#.#", "###"],
+  ["###", "...", "###"],
 ];
 
-/** The hallmark stamp of a strategy: the same rules always give the same four stamps. */
+/** The pixels of a hallmark on a 15 by 15 grid: ink where the punches are, minus the knocked-out glyphs. */
+function hallmarkPixels(seed: string): [number, number][] {
+  const out: [number, number][] = [];
+  hallmarkMarks(seed).forEach((mk, i) => {
+    const ox = (i % 2) * 8;
+    const oy = Math.floor(i / 2) * 8;
+    const { m, at } = PUNCH[mk.shape];
+    const g = KNOCK[mk.glyph];
+    m.forEach((row, y) =>
+      [...row].forEach((c, x) => {
+        if (c !== "#") return;
+        const gx = x - at[0];
+        const gy = y - at[1];
+        if (gx >= 0 && gx < 3 && gy >= 0 && gy < 3 && g[gy][gx] === "#") return;
+        out.push([ox + x, oy + y]);
+      }),
+    );
+  });
+  return out;
+}
+
+/**
+ * The hallmark stamp of a strategy: the same rules always strike the same four punches. Drawn at a whole-pixel scale of
+ * its 15 by 15 grid, the nearest to `size` (24 gives 30px, 40 or 48 gives 45px).
+ */
 export function Hallmark({ seed, size = 32 }: { seed: string; size?: number }) {
-  const marks = hallmarkMarks(seed);
+  const px = 15 * Math.max(1, Math.round(size / 15));
   return (
-    <svg className="hm" width={size} height={size} viewBox="0 0 22 22" role="img" aria-label="Hallmark: four stamps that identify these exact rules">
-      <g fill="var(--ink)">
-        {marks.map((m, i) => (
-          <g key={i}>{SHAPES[m.shape]((i % 2) * 12, Math.floor(i / 2) * 12)}</g>
-        ))}
-      </g>
-      <g fill="var(--paper)" stroke="var(--paper)">
-        {marks.map((m, i) => (
-          <g key={i}>{GLYPHS[m.glyph]((i % 2) * 12, Math.floor(i / 2) * 12)}</g>
-        ))}
-      </g>
-    </svg>
+    <Tip text="Hallmark: struck from this strategy's exact rules. The same rules always give the same mark, and a later copy is labelled as one.">
+      <svg className="hm" width={px} height={px} viewBox="0 0 15 15" shapeRendering="crispEdges" role="img" aria-label="Hallmark">
+        <path fill="var(--ink)" d={hallmarkPixels(seed).map(([x, y]) => `M${x} ${y}h1v1h-1z`).join("")} />
+      </svg>
+    </Tip>
   );
 }
 
@@ -65,9 +89,11 @@ export function PieceSprite({ piece }: { piece: PieceRules }) {
  * The smith generated from an address: the same address always gives the same face. Two sizes, both whole pixel
  * scales of the 16 by 20 sprite: "sm" is 2x (32 by 40) for rows and bylines, "lg" is 4x (64 by 80) for a creator's page.
  */
-export function Portrait({ address, size = "sm" }: { address: string; size?: "sm" | "lg" }) {
-  const ref = useCanvasOf(() => portraitBuf(address), address);
-  return <span ref={ref} className={`portrait ${size}`} data-d="portrait" title={address} />;
+export function Portrait({ address, size = "sm", gear }: { address: string; size?: "sm" | "lg"; /** Shows this gear instead of the address's own rank, for explaining ranks. */ gear?: Headwear }) {
+  const rank = useCreatorRank(address);
+  const headwear: Headwear = gear ?? HEADWEAR[rank ?? "none"];
+  const ref = useCanvasOf(() => portraitBuf(address, headwear), `${address}|${headwear}`);
+  return <span ref={ref} className={`portrait ${size}`} data-d="portrait" title={gear ? undefined : address} />;
 }
 
 /* ---- the living scene: one shared animation loop for every mounted stage ---- */

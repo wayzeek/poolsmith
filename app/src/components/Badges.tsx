@@ -2,34 +2,125 @@
 
 import Link from "next/link";
 import { BADGES, badgeInfo, type BadgeId } from "@/lib/badges";
+import { Tip } from "./Tip";
+import { PALETTE } from "@/lib/art/buf";
 
-/* Emblems drawn on a 10 by 10 pixel grid in the same hand and palette as the anvil and the smith: ink, one grey, one blue. */
+/* Emblems drawn on a 16 by 16 pixel grid in the same hand and palette as the anvil and the smith: ink, one grey, one blue,
+   and paper (w) where a shape is knocked out. Each one draws what its name says. */
 const GRID: Record<BadgeId, string[]> = {
-  original: ["..........", "...####...", "..#....#..", ".#..BB..#.", ".#.BBBB.#.", ".#.BBBB.#.", ".#..BB..#.", "..#....#..", "...####...", ".........."],
-  "first-strike": ["B.....B...", "..B.......", ".####.....", ".####.....", "..#.......", "..#.......", "..#.......", ".gggggggg.", ".#########", ".........."],
-  "beat-holding": ["....BB....", "...BBBB...", "..BBBBBB..", "....##....", "....##....", "....##....", "....##....", "##########", "..........", ".........."],
-  royalty: ["...####...", ".##gggg##.", ".#gg##gg#.", "#gg#BB#gg#", "#gg#BB#gg#", ".#gg##gg#.", ".##gggg##.", "...####...", "..........", ".........."],
-  "three-weeks": ["..........", "......##B.", "......##B.", "...##.##B.", "...##.##B.", ".#.##.##B.", ".#.##.##B.", "##########", "..........", ".........."],
+  original: [
+    "................",
+    "............B...",
+    "............B...",
+    "..........BBBBB.",
+    "....B.......B...",
+    "...BBB......B...",
+    "....B...........",
+    "................",
+    "................",
+    "....########....",
+    "...#wwww#####...",
+    "..############..",
+    ".##############.",
+    ".##############.",
+    "................",
+    "................",
+  ],
+  "first-strike": [
+    "...........##...",
+    "..........##....",
+    ".........##.....",
+    "......######....",
+    "......######....",
+    "......######....",
+    "................",
+    "..B..........B..",
+    "...B..B..B..B...",
+    "................",
+    "...#############",
+    ".###############",
+    "....############",
+    "......#######...",
+    "......#######...",
+    "....###########.",
+  ],
+  "beat-holding": [
+    "................",
+    ".......##.......",
+    ".......##.......",
+    "..##...##.......",
+    "..#######.......",
+    ".#.#########....",
+    ".#.#...#######..",
+    "#...#..##...##..",
+    "#...#..##...#.#.",
+    "ggggg..##...#.#.",
+    ".ggg...##..#...#",
+    ".......##..#...#",
+    ".......##..#####",
+    ".......##...###.",
+    "....########....",
+    "................",
+  ],
+  royalty: [
+    "................",
+    "................",
+    ".B.....BB.....B.",
+    ".#.....##.....#.",
+    ".##...####...##.",
+    ".##..######..##.",
+    ".###.######.###.",
+    ".##############.",
+    ".##############.",
+    ".##B###BB###B##.",
+    ".##############.",
+    ".##############.",
+    "................",
+    ".gggggggggggggg.",
+    "................",
+    "................",
+  ],
+  "three-weeks": [
+    "................",
+    "................",
+    "................",
+    ".##############.",
+    ".#............#.",
+    ".#.##########.#.",
+    ".#..##.##.##..#.",
+    ".#..##.##.##..#.",
+    ".#..##.##.##..#.",
+    ".#..##.##.##..#.",
+    ".#..##.##.##..#.",
+    ".#.##########.#.",
+    ".#............#.",
+    ".##############.",
+    "................",
+    "................",
+  ],
 };
-const COLOUR: Record<string, string> = { "#": "#0b0c10", g: "#8b8d99", B: "#2338d9" };
+const COLOUR: Record<string, string> = { "#": PALETTE[0], g: PALETTE[3], B: PALETTE[6], w: PALETTE[5] };
+
+/** Whole-pixel sizes of the 16 by 16 grid: 16px in table rows, 32px beside a name, 48px on a shelf. */
+export type EmblemSize = 16 | 32 | 48;
 
 /**
- * One badge as a pixel emblem. Earned ones are crisp; unearned ones are a faint silhouette. The name and rule are in the
- * tooltip, and wherever there is room they sit beside it in plain text. Never a capsule or chip.
+ * One badge as a pixel emblem. Earned ones are crisp; unearned ones are a faint silhouette. The name and rule appear on
+ * hover or focus, so the emblem needs no caption. Never a capsule or chip.
  */
-export function Emblem({ id, earned = true, size = 20, named = false }: { id: BadgeId; earned?: boolean; size?: number; named?: boolean }) {
+export function Emblem({ id, earned = true, size = 16, tip = true, focusable = false }: { id: BadgeId; earned?: boolean; size?: EmblemSize; tip?: boolean; focusable?: boolean }) {
   const info = badgeInfo(id);
-  const rows = GRID[id];
-  return (
-    <svg className="emblem" width={size} height={size} viewBox="0 0 10 10" shapeRendering="crispEdges" role={named ? undefined : "img"} aria-hidden={named ? true : undefined} aria-label={named ? undefined : `${info.name}${earned ? "" : " (not earned)"}`} tabIndex={named ? undefined : 0} opacity={earned ? 1 : 0.2} style={{ flex: "none" }}>
-      <title>{`${info.name}: ${info.rule}`}</title>
-      {rows.flatMap((row, y) => [...row].map((c, x) => (c === "." ? null : <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={earned ? COLOUR[c] : "#0b0c10"} />)))}
+  const art = (
+    <svg className="emblem" width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" role="img" aria-label={`${info.name}${earned ? "" : " (not earned)"}`} opacity={earned ? 1 : 0.2} style={{ flex: "none" }}>
+      {GRID[id].flatMap((row, y) => [...row].map((c, x) => (c === "." ? null : <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={earned || c === "w" ? COLOUR[c] : COLOUR["#"]} />)))}
     </svg>
   );
+  if (!tip) return art;
+  return <Tip text={earned ? info.rule : `To earn: ${info.rule}`} focusable={focusable}>{art}</Tip>;
 }
 
-/** A row of earned emblems with only a tooltip, for table rows. */
-export function BadgeRow({ ids, size = 20 }: { ids: BadgeId[]; size?: number }) {
+/** A row of earned emblems, each explained on hover, for table rows. */
+export function BadgeRow({ ids, size = 16 }: { ids: BadgeId[]; size?: EmblemSize }) {
   if (ids.length === 0) return null;
   return (
     <span className="badges">
@@ -40,21 +131,23 @@ export function BadgeRow({ ids, size = 20 }: { ids: BadgeId[]; size?: number }) 
   );
 }
 
-/** Earned emblems each with its name beside it, for the strategy page. */
+/** Earned emblems each with its name beside it, for the strategy page. The rule is on hover. */
 export function BadgeList({ ids }: { ids: BadgeId[] }) {
   return (
     <span className="badges named">
       {ids.map((id) => (
-        <span key={id} className="badge">
-          <Emblem id={id} size={20} named />
-          {badgeInfo(id).name}
-        </span>
+        <Tip key={id} text={badgeInfo(id).rule} focusable>
+          <span className="badge">
+            <Emblem id={id} size={16} tip={false} />
+            {badgeInfo(id).name}
+          </span>
+        </Tip>
       ))}
     </span>
   );
 }
 
-/** The achievements shelf: every badge, earned ones crisp, the rest faint with how to earn them. */
+/** The achievements shelf: every badge, earned ones crisp, the rest faint. How to earn each is on hover. */
 export function BadgeShelf({ earned, sources }: { earned: BadgeId[]; sources?: Map<BadgeId, readonly { id: number }[]> }) {
   return (
     <div className="shelf">
@@ -62,10 +155,9 @@ export function BadgeShelf({ earned, sources }: { earned: BadgeId[]; sources?: M
         const has = earned.includes(b.id);
         return (
           <div key={b.id} className="shelfitem">
-            <Emblem id={b.id} earned={has} size={40} />
+            <Emblem id={b.id} earned={has} size={48} focusable />
             <div>
-              <div>{b.name}</div>
-              <div className="note">{has ? b.rule : `To earn: ${b.rule}`}</div>
+              <div className={has ? undefined : "muted"}>{b.name}</div>
               {has && sources?.get(b.id)?.length ? (
                 <div className="note">
                   Earned by{" "}

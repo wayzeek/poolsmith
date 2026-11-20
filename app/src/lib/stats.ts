@@ -178,6 +178,13 @@ export function rankOf(views: StrategyView[]): CreatorRank {
 
 const ORDER: CreatorRank[] = ["Master", "Journeyman", "Apprentice"];
 
+/** The ranks from first to highest, how each is reached (the same rules as rankOf), and the gear its smiths wear. */
+export const RANKS: { name: CreatorRank; rule: string; gear: string }[] = [
+  { name: "Apprentice", rule: "Forge a strategy.", gear: "a blue bandana" },
+  { name: "Journeyman", rule: `Have a strategy with ${MIN_RECORD_WEEKS} weeks of record.`, gear: "blue forge goggles" },
+  { name: "Master", rule: `Have a strategy with ${MIN_RECORD_WEEKS} weeks of record that is ahead of holding after the cut.`, gear: "a horned smith's helmet" },
+];
+
 export function creatorRows(views: StrategyView[]): CreatorRow[] {
   const by = new Map<string, StrategyView[]>();
   for (const v of views) {

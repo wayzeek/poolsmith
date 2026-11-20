@@ -148,20 +148,25 @@ export function heatMap(h: number): number[] {
   return m;
 }
 
+/** What a smith wears on their head is their rank, and nothing else draws headwear, so rank reads at any size. */
+export type Headwear = "none" | "bandana" | "goggles" | "helmet";
+
 /**
  * A smith's head generated from an address: the same address always gives the same face. Head only, cropped square
- * (14 by 14), so at whole-pixel scales it sits on one line of text.
+ * (14 by 14), so at whole-pixel scales it sits on one line of text. The headwear comes from the smith's rank, all in
+ * blue: a knotted bandana for Apprentice, forge goggles pushed up for Journeyman, a horned smith's helmet for Master.
  */
-export function portraitBuf(address: string): Buf {
+export function portraitBuf(address: string, headwear: Headwear = "none"): Buf {
   const [a, c] = hash53(address.toLowerCase());
   const v = (i: number) => ((i < 4 ? a : c) >>> ((i % 4) * 8)) & 255;
   const b = new Buf(16, 16);
   const skin = v(0) % 2 ? 4 : 3;
-  const hair = v(1) % 2 ? 0 : 2;
+  const hair = [0, 1, 2][v(1) % 3];
   const hs = v(2) % 3;
   const bd = v(3) % 4;
-  const cap = v(4) % 3;
   const brow = v(5) % 2;
+  const eyes = v(6) % 2; // 0 dots, 1 wide
+  const mark = v(7) % 4; // 0 none, 1 scar, 2 soot smudge, 3 sideburns
   b.rect(3, 3, 10, 11, skin);
   b.rect(2, 6, 1, 3, skin);
   b.rect(13, 6, 1, 3, skin);
@@ -175,15 +180,19 @@ export function portraitBuf(address: string): Buf {
     b.rect(2, 2, 2, 11, hair);
     b.rect(12, 2, 2, 11, hair);
   }
-  if (cap === 1) {
-    b.rect(3, 1, 10, 4, 2);
-    b.rect(3, 4, 11, 1, 0);
-  } else if (cap === 2) {
-    b.rect(3, 4, 10, 2, 1);
-    b.rect(3, 4, 10, 1, 3);
+  if (eyes === 1) {
+    b.rect(5, 7, 2, 1, 0);
+    b.rect(9, 7, 2, 1, 0);
+  } else {
+    b.set(6, 7, 0);
+    b.set(9, 7, 0);
   }
-  b.set(6, 7, 0);
-  b.set(9, 7, 0);
+  if (mark === 1) b.rect(11, 8, 1, 3, 2);
+  else if (mark === 2) b.rect(4, 10, 2, 1, 2);
+  else if (mark === 3) {
+    b.rect(3, 6, 1, 4, hair);
+    b.rect(12, 6, 1, 4, hair);
+  }
   if (brow) {
     b.rect(5, 6, 3, 1, 0);
     b.rect(8, 6, 3, 1, 0);
@@ -195,6 +204,37 @@ export function portraitBuf(address: string): Buf {
     b.rect(6, 10, 4, 1, skin);
   } else if (bd === 3) b.rect(5, 10, 6, 1, hair);
   b.rect(6, 12, 4, 1, bd === 0 ? 2 : 0);
+  // Rank gear, all in the one blue so rank stands out at any size. Drawn in buffer coordinates (the crop is one in).
+  if (headwear === "bandana") {
+    b.rect(3, 3, 10, 3, 6);
+    b.rect(3, 3, 10, 1, 7);
+    b.set(5, 4, 9);
+    b.set(8, 5, 9);
+    b.set(11, 4, 9);
+    b.set(13, 4, 6);
+    b.set(14, 5, 7);
+    b.set(13, 6, 7);
+    b.set(14, 7, 6);
+  } else if (headwear === "goggles") {
+    b.rect(2, 4, 12, 1, 7);
+    b.rect(4, 3, 4, 3, 6);
+    b.rect(9, 3, 4, 3, 6);
+    b.rect(5, 4, 2, 1, 9);
+    b.rect(10, 4, 2, 1, 9);
+  } else if (headwear === "helmet") {
+    b.rect(4, 1, 8, 3, 6);
+    b.rect(6, 1, 4, 1, 8);
+    b.rect(3, 4, 10, 1, 7);
+    b.set(3, 3, 6);
+    b.set(2, 2, 6);
+    b.set(2, 1, 8);
+    b.set(1, 1, 9);
+    b.set(12, 3, 6);
+    b.set(13, 2, 6);
+    b.set(13, 1, 8);
+    b.set(14, 1, 9);
+    b.set(8, 2, 9);
+  }
   // crop to the head: 14 by 14, columns 1 to 14 and rows 1 to 14
   const out = new Buf(14, 14);
   for (let y = 0; y < 14; y++) for (let x = 0; x < 14; x++) out.d[y * 14 + x] = b.d[(y + 1) * 16 + (x + 1)];
@@ -202,8 +242,8 @@ export function portraitBuf(address: string): Buf {
 }
 
 /**
- * The hallmark: four stamps, each a solid shape (0 circle, 1 square, 2 diamond, 3 triangle) with one glyph punched out
- * (0 dot, 1 bar, 2 upright, 3 cross, 4 ring), all taken from the hallmark's own hash.
+ * The hallmark: four pixel punches, each a solid shape (0 octagon, 1 round, 2 shield, 3 house) with one glyph knocked
+ * out (0 dot, 1 cross, 2 saltire, 3 ring, 4 bars), all taken from the hallmark's own hash.
  */
 export function hallmarkMarks(seed: string): { shape: number; glyph: number }[] {
   const [a, b] = hash53(seed);

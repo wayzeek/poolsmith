@@ -25,7 +25,7 @@ import { replayFor, type ReplaySummary } from "./replay-match.ts";
 import { positionOf, type Position } from "./position.ts";
 import { strategyAssets } from "./liquidity.ts";
 import { accountKey, loadWorld, type World } from "./world.ts";
-import { displayName, nameLabels, originalOf, type StrategyView } from "./stats.ts";
+import { creatorRows, displayName, nameLabels, originalOf, type CreatorRank, type StrategyView } from "./stats.ts";
 import type { ConfigData } from "./types.ts";
 
 /** The chain the app reads from: the wallet's chain when Poolsmith is deployed there, otherwise the default. */
@@ -281,4 +281,22 @@ export function useRegistry() {
       },
     };
   }, [views]);
+}
+
+/** Every creator's rank, computed once per loaded world and shared by every portrait on the page. */
+const rankMaps = new WeakMap<World, Map<string, CreatorRank>>();
+function ranksOf(w: World): Map<string, CreatorRank> {
+  let m = rankMaps.get(w);
+  if (!m) {
+    m = new Map(creatorRows(w.views).map((c) => [c.address.toLowerCase(), c.rank]));
+    rankMaps.set(w, m);
+  }
+  return m;
+}
+
+/** A creator's rank from the strategies already loaded, or null for an address that has forged nothing. */
+export function useCreatorRank(address: string | undefined): CreatorRank | null {
+  const world = useWorld();
+  if (!address || !world.data) return null;
+  return ranksOf(world.data).get(address.toLowerCase()) ?? null;
 }

@@ -45,3 +45,23 @@ test("the two sides are named honestly: real numbers when they differ, a plus-mi
   assert.equal(bandLabel(264), "−2.6% / +2.7%");
   assert.equal(bandLabel(20), "±0.2%");
 });
+
+test("before fees a band trails holding after a move, and a narrow band trails more for the same move", async () => {
+  const { vsHoldingAfterMove } = await import("./range.ts");
+  const a = PRESETS.active.config.halfWidth;
+  const c = PRESETS.calm.config.halfWidth;
+  assert.equal(Math.round(vsHoldingAfterMove(a, 0) * 1e9), 0);
+  for (const m of [-6, -2.4, 2.4, 6]) {
+    assert.ok(vsHoldingAfterMove(a, m) < 0);
+    assert.ok(vsHoldingAfterMove(a, m) < vsHoldingAfterMove(c, m), `move ${m}`);
+  }
+  // At its own upper edge (+2.37% for 234 ticks) the Active band trails by about 0.59%.
+  const edge = (Math.pow(1.0001, a) - 1) * 100;
+  assert.ok(Math.abs(vsHoldingAfterMove(a, edge) + 0.588) < 0.01);
+  // and the same at its lower edge, where the band is all ETH
+  const low = (Math.pow(1.0001, -a) - 1) * 100;
+  assert.ok(Math.abs(vsHoldingAfterMove(a, low) + 0.588) < 0.01);
+  // past either edge the band stops following the price, so it falls further behind
+  assert.ok(vsHoldingAfterMove(a, low - 5) < vsHoldingAfterMove(a, low));
+  assert.ok(vsHoldingAfterMove(a, edge + 5) < vsHoldingAfterMove(a, edge));
+});

@@ -4,16 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Hallmark, Portrait } from "../art";
+import { RankRows } from "../RankRows";
 import { Emblem } from "../Badges";
 import { smithBadges } from "@/lib/badges";
-import { CreatorCell, Signed, StrategyName, Loading, LoadError, M, Row, StateBlock } from "../ui";
+import { CreatorCell, Signed, StrategyName, Loading, LoadError, M, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { weeksText } from "@/lib/meta";
 import { replayFor } from "@/lib/replay-match";
 import { shownChange, shownResult } from "@/lib/results";
 import { useReplay, useWorld } from "@/lib/hooks";
-import { creatorRows, MIN_RECORD_WEEKS, rankStrategies } from "@/lib/stats";
+import { creatorRows, rankStrategies } from "@/lib/stats";
 
 export function Leaderboard() {
   const world = useWorld();
@@ -105,11 +106,7 @@ export function Leaderboard() {
           </tbody>
         </table>
         <h2 style={{ margin: "var(--s5) 0 var(--s3)" }}>Ranks</h2>
-        <div className="rows">
-          <Row k="Apprentice">Made a strategy.</Row>
-          <Row k="Journeyman">A strategy with {MIN_RECORD_WEEKS} weeks of record.</Row>
-          <Row k="Master">…that beat holding after the cut.</Row>
-        </div>
+        <RankRows />
       </>
     );
 
