@@ -2,6 +2,7 @@
 pragma solidity 0.8.26;
 
 import {Script, console} from "forge-std/Script.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -70,6 +71,19 @@ contract Deploy is Script {
         });
         _zapper = new PoolsmithZapper(_vault, _outside);
         vm.stopBroadcast();
+
+        // The app reads these addresses (app/scripts/prepare-data.mjs); the deploy block comes from the broadcast record.
+        string memory _o = "deployments";
+        vm.serializeUint(_o, "chainId", block.chainid);
+        vm.serializeAddress(_o, "poolManager", address(POOL_MANAGER));
+        vm.serializeAddress(_o, "usdc", USDC);
+        vm.serializeAddress(_o, "ethUsdFeed", address(ETH_USD));
+        vm.serializeAddress(_o, "usdcUsdFeed", address(USDC_USD));
+        vm.serializeAddress(_o, "hook", address(_hook));
+        vm.serializeAddress(_o, "zapper", address(_zapper));
+        string memory _out = vm.serializeAddress(_o, "vault", address(_vault));
+        // Only a real broadcast records addresses, so a dry run never overwrites the live deployment's file.
+        if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) vm.writeJson(_out, "deployments/unichain-sepolia.json");
 
         console.log("PoolsmithHook  ", address(_hook));
         console.log("PoolsmithVault ", address(_vault));

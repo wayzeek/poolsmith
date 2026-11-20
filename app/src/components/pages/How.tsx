@@ -174,7 +174,7 @@ export function How() {
                 <div className="visual">
                   <DotChart {...ex} name="Strategy" width={560} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
                   <ReplayWeeks replay={rp} />
-                  <p className="note">Replay of {week}.</p>
+                  <p className="note">Replay of {week} on mainnet prices and trades, scaled to Poolsmith&apos;s size. It is a model, not live results: arbitrage may be counted twice, Chainlink&apos;s price can lag by up to 0.5%, and the gas for moving a band leaves out the layer-1 fee.</p>
                 </div>
               ) : null}
             </section>

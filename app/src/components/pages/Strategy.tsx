@@ -10,7 +10,7 @@ import { BandDiagram, BandPicture, DotChart } from "../DotChart";
 import { BadgeList } from "../Badges";
 import { ReplayWeeks } from "../ReplayWeeks";
 import { strategyBadges } from "@/lib/badges";
-import { AddressLink, Crumb, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
+import { AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel } from "../Shell";
 import { CUT_RULE, usd } from "@/lib/copy";
 import { cooldownText, fmtDay } from "@/lib/format";
@@ -34,7 +34,6 @@ function NotFound() {
   return (
     <main id="main">
       <div className="wrap">
-        <Crumb href="/">← Strategies</Crumb>
         <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/">See all strategies</Link>} />
       </div>
     </main>
@@ -51,11 +50,11 @@ function Inner() {
   if (!Number.isInteger(id) || id < 1) return <NotFound />;
   if (world.isLoading || (!world.data && !world.isError))
     return (
-      <main id="main"><div className="wrap"><Crumb href="/">← Strategies</Crumb><Loading what="strategy" /></div></main>
+      <main id="main"><div className="wrap"><Loading what="strategy" /></div></main>
     );
   if (world.isError || !world.data)
     return (
-      <main id="main"><div className="wrap"><Crumb href="/">← Strategies</Crumb><LoadError onRetry={() => void world.refetch()} /></div></main>
+      <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>
     );
   if (!view) return <NotFound />;
   return <Detail view={view} tab={search.get("tab") === "withdraw" ? "withdraw" : "deposit"} />;
@@ -105,7 +104,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
     chart = <p className="muted">No record yet.</p>;
   }
 
-  const replayTag = shown?.source === "replay" ? " (replay)" : "";
+  const isReplay = shown?.source === "replay";
   const band = bandPrices(price, c.halfWidth);
 
   return (
@@ -137,8 +136,8 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
             </header>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
             <div className="strip strip6">
-              <Stat label={`Your money${replayTag}`}><Signed value={change?.pct ?? null} /></Stat>
-              <Stat label={`vs just holding${replayTag}`} big><Signed value={shown?.pct ?? null} /></Stat>
+              <Stat label="Your money"><Signed value={change?.pct ?? null} />{isReplay ? <span className="sub">replay</span> : null}</Stat>
+              <Stat label="vs just holding"><Signed value={shown?.pct ?? null} />{isReplay ? <span className="sub">replay</span> : null}</Stat>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
               <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>

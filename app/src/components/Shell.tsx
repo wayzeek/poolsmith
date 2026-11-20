@@ -10,7 +10,7 @@ import { ChainMark, WithSigns } from "./ui";
 import { chainById, defaultChainId, deployedChains, explorerOf } from "@/lib/chains";
 import { setPreferredChain } from "@/lib/preferred-chain";
 import { shortAddress, shortHash } from "@/lib/format";
-import { useDeployment, useMarket, useReplay } from "@/lib/hooks";
+import { useDeployment, useMarket } from "@/lib/hooks";
 import { FRESH_AGE } from "@/lib/oracle";
 import { useTx } from "@/lib/tx-provider";
 
@@ -200,35 +200,62 @@ export function StaleBanner() {
   );
 }
 
+/**
+ * The site footer: what Poolsmith is, the main links, and the live contracts with explorer links, so anyone can check
+ * the code that holds the money. Replay caveats live with the replay results on How it works.
+ */
 export function Footer() {
   const { deployment, chainId } = useDeployment();
-  const replay = useReplay();
   const explorer = explorerOf(chainId);
-  const link = (a: string) =>
-    explorer ? (
-      <a className="link nn" href={`${explorer}/address/${a}`} target="_blank" rel="noopener">
-        {shortAddress(a)} ↗
-      </a>
-    ) : (
-      <span className="nn">{shortAddress(a)}</span>
-    );
-  const week = replay.data ? replayWeekLabel(replay.data.data.times) : null;
+  const chain = chainById(chainId)?.name;
+  const contract = (label: string, a: string) => (
+    <li key={label}>
+      {explorer ? (
+        <a className="footlink" href={`${explorer}/address/${a}`} target="_blank" rel="noopener">
+          {label} <span className="nn">{shortAddress(a)}</span> ↗
+        </a>
+      ) : (
+        <span>
+          {label} <span className="nn">{shortAddress(a)}</span>
+        </span>
+      )}
+    </li>
+  );
   return (
     <footer>
-      <div className="wrap">
+      <div className="wrap footgrid">
+        <div className="footbrand">
+          <Link className="brand" href="/">
+            <Logo />
+            <span className="wordmark">Poolsmith</span>
+          </Link>
+          <p>Immutable Uniswap v4 LP strategies. Creators are paid only when you beat holding.</p>
+        </div>
+        <nav aria-label="Footer">
+          <h2 className="foothead">Pages</h2>
+          <ul>
+            <li><Link className="footlink" href="/">Strategies</Link></li>
+            <li><Link className="footlink" href="/leaderboard">Leaderboard</Link></li>
+            <li><Link className="footlink" href="/how">How it works</Link></li>
+            <li><Link className="footlink" href="/create">Forge a strategy</Link></li>
+          </ul>
+        </nav>
         {deployment ? (
-          <p>
-            Vault {link(deployment.vault)} · Hook {link(deployment.hook)} · Immutable, tested, not audited.
-          </p>
+          <div>
+            <h2 className="foothead">Contracts{chain ? ` on ${chain}` : ""}</h2>
+            <ul>
+              {contract("Vault", deployment.vault)}
+              {contract("Hook", deployment.hook)}
+              {contract("Zapper", deployment.zapper)}
+            </ul>
+          </div>
         ) : null}
-        {week ? (
-          <details className="why" style={{ marginTop: "var(--s1)" }}>
-            <summary>About the replay</summary>
-            <p>
-              Replayed figures use mainnet prices and trades for {week}, scaled to Poolsmith&apos;s size. A model, not live results. Arbitrage may be counted twice, the Chainlink price can lag by up to 0.5%, and move gas leaves out the layer-1 fee.
-            </p>
-          </details>
-        ) : null}
+      </div>
+      <div className="wrap">
+        <div className="footbase">
+          <span>© 2026 Poolsmith</span>
+          <span>Built on Uniswap v4 for the Uniswap Hook Incubator</span>
+        </div>
       </div>
     </footer>
   );

@@ -31,8 +31,11 @@ export const deployments: Record<number, Deployment | undefined> = generated as 
 export const deployedChains = allChains.filter((c) => deployments[c.id]);
 
 const preferred = Number(process.env.NEXT_PUBLIC_DEFAULT_CHAIN ?? 0);
+/** NEXT_PUBLIC_DEFAULT_CHAIN when it has a deployment, otherwise the public testnet once deployed, otherwise local. */
 export const defaultChainId: number =
-  (deployments[preferred] && preferred) || deployedChains[0]?.id || unichainSepolia.id;
+  (deployments[preferred] && preferred) ||
+  (deployments[unichainSepolia.id] ? unichainSepolia.id : deployedChains[0]?.id) ||
+  unichainSepolia.id;
 
 export const wagmiConfig = createConfig({
   chains: allChains,

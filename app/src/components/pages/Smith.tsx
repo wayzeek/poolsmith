@@ -12,7 +12,7 @@ import { vaultAbi } from "@poolsmith/abi";
 import { gearOf, Hallmark, Portrait } from "../art";
 import { BadgeShelf } from "../Badges";
 import { badgeSources, smithBadges } from "@/lib/badges";
-import { Crumb, Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
+import { Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { useBalances, useDeployment, useMarket, usePositions, useRegistry, useReplay, useWorld } from "@/lib/hooks";
@@ -30,7 +30,6 @@ function NotFound() {
   return (
     <main id="main">
       <div className="wrap">
-        <Crumb href="/leaderboard">← Leaderboard</Crumb>
         <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/leaderboard">Back to leaderboard</Link>} />
       </div>
     </main>
@@ -63,8 +62,8 @@ export function SmithPage() {
   });
 
   if (!valid) return <NotFound />;
-  if (world.isError) return <main id="main"><div className="wrap"><Crumb href="/leaderboard">← Leaderboard</Crumb><LoadError onRetry={() => void world.refetch()} /></div></main>;
-  if (!world.data) return <main id="main"><div className="wrap"><Crumb href="/leaderboard">← Leaderboard</Crumb><Loading what="creator" /></div></main>;
+  if (world.isError) return <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>;
+  if (!world.data) return <main id="main"><div className="wrap"><Loading what="creator" /></div></main>;
   const row = creatorRows(world.data.views).find((c) => c.address.toLowerCase() === addr.toLowerCase());
   if (!row && !own) return <NotFound />;
 
@@ -99,7 +98,6 @@ export function SmithPage() {
   return (
     <main id="main">
       <div className="wrap">
-        <Crumb href="/leaderboard">← Leaderboard</Crumb>
         <div className="profhead">
           <Portrait address={addr} size="lg" />
           <div>

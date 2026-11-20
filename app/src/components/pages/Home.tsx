@@ -137,7 +137,8 @@ export function Home() {
         </table>
         {week && matched.length > 0 ? (
           <p className="note" style={{ marginTop: "var(--s2)" }}>
-            Blue: strategy. Grey: holding. Replay of {week}.
+            Blue: strategy. Grey: holding. Replay of {week}.{" "}
+            <Link className="link" href="/how#result">How the replay works</Link>
           </p>
         ) : null}
       </>

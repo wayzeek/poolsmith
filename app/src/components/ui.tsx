@@ -327,8 +327,3 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
   );
 }
 
-export const Crumb = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Link className="crumb" href={href}>
-    {children}
-  </Link>
-);

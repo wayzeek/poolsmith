@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { erc20Abi, formatEther, formatUnits, parseEventLogs } from "viem";
 import { useConnect, useSwitchChain } from "wagmi";
-import { useWallet } from "@/lib/wallet";
+import { useHydrated, useWallet } from "@/lib/wallet";
 import { vaultAbi } from "@poolsmith/abi";
 import { Hallmark, StageCanvas } from "../art";
 import { RangePicker } from "../RangePicker";
@@ -93,6 +93,9 @@ function Inner() {
   const reg = useRegistry();
   const replay = useReplay();
   const ethUsd = useEthUsd() ?? 0;
+  // The picker renders only after hydration: a fresh visit to this page threw a hydration mismatch here on Unichain
+  // Sepolia, and the placeholder below keeps the server and first client render identical.
+  const hydrated = useHydrated();
   const stale = useStale();
   const bal = useBalances();
   const allowance = useUsdcAllowance();
@@ -245,7 +248,7 @@ function Inner() {
         <h1>Forge a strategy</h1>
         <div className="build forge" style={{ marginTop: "var(--s4)" }}>
           <fieldset className={`forgeleft${locked ? " locked" : ""}`} disabled={locked}>
-            {replay.data && ethUsd > 0 ? (
+            {hydrated && replay.data && ethUsd > 0 ? (
               <RangePicker
                 prices={prices}
                 times={replay.data.data.times}
