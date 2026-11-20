@@ -5,12 +5,14 @@ import { useParams } from "next/navigation";
 import { Charter } from "@/components/Charter";
 import { DepositForm } from "@/components/DepositForm";
 import { Hallmark } from "@/components/Hallmark";
+import { RangeDiagram } from "@/components/RangeDiagram";
 import { RecordView } from "@/components/RecordView";
 import { SmithActions } from "@/components/SmithActions";
 import { WithdrawForm } from "@/components/WithdrawForm";
 import { fmtDate, fmtUsdc, shortAddress } from "@/lib/format";
 import { useMarket, useStrategy } from "@/lib/hooks";
 import { strategyAssets, valueOf } from "@/lib/liquidity";
+import { tickOfPrice, tickToUsd } from "@/lib/record";
 
 export default function StrategyPage() {
   const params = useParams<{ id: string }>();
@@ -62,15 +64,32 @@ export default function StrategyPage() {
               {s.isCopy ? "Copy of an earlier configuration" : "First registered"}
               {s.retired ? ", retired" : ""}
             </p>
-            <p className="hash-text" style={{ marginTop: 6 }}>
+            <p className="code" style={{ marginTop: 6 }}>
               {s.hallmark}
             </p>
           </div>
         </div>
-        <Charter rules={s.config} />
-        <p className="hint" style={{ marginTop: 18, maxWidth: "62ch" }}>
-          These rules were fixed at the forge on {fmtDate(Number(s.forgedAt))}. Nobody can change them.
-        </p>
+        <div className="rules-grid">
+          <div>
+            <Charter rules={s.config} />
+            <p className="hint" style={{ marginTop: 18, maxWidth: "62ch" }}>
+              These rules were fixed at the forge on {fmtDate(Number(s.forgedAt))}. Nobody can change them.
+            </p>
+          </div>
+          <div>
+            <h2 className="head" style={{ fontSize: "var(--step-1)", marginBottom: 14 }}>
+              Where the liquidity sits
+            </h2>
+            <RangeDiagram
+              half={(s.baseUpper - s.baseLower) / 2}
+              trigger={s.config.trigger}
+              centerTick={(s.baseUpper + s.baseLower) / 2}
+              limit={s.limitLiquidity > 0n ? { lower: s.limitLower, upper: s.limitUpper } : null}
+              oracleTick={m?.hasOracle ? tickOfPrice(m.price) : null}
+              label={`Where strategy ${s.id} holds liquidity: the floor across every price, the base position from $${Math.round(tickToUsd(s.baseLower)).toLocaleString("en-US")} to $${Math.round(tickToUsd(s.baseUpper)).toLocaleString("en-US")}${s.limitLiquidity > 0n ? ", and a limit position beside it" : ""}.`}
+            />
+          </div>
+        </div>
       </section>
 
       <dl className="facts" style={{ margin: 0 }}>

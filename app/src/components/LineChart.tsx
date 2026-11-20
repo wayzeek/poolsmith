@@ -10,8 +10,6 @@ export type Series = {
   color: string;
   dash?: string;
   width?: number;
-  /** Colour of the segment ending at point i, for lines that change colour as they cross another line. */
-  colorAt?: (i: number) => string;
 };
 
 function niceTicks(min: number, max: number, count = 4): number[] {
@@ -24,6 +22,14 @@ function niceTicks(min: number, max: number, count = 4): number[] {
   return out;
 }
 
+export type Gap = {
+  /** Ids of the two series whose difference is shaded: the shade is `ahead` where `a` is above `b`, otherwise `behind`. */
+  a: string;
+  b: string;
+  ahead: string;
+  behind: string;
+};
+
 export function LineChart({
   times,
   series,
@@ -31,6 +37,7 @@ export function LineChart({
   height = 240,
   label,
   tipFormat,
+  gap,
 }: {
   times: number[];
   series: Series[];
@@ -38,6 +45,7 @@ export function LineChart({
   height?: number;
   label: string;
   tipFormat?: (n: number) => string;
+  gap?: Gap;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
@@ -75,18 +83,36 @@ export function LineChart({
 
   function paths(s: Series): { d: string; color: string }[] {
     const pt = (i: number) => `${x(i).toFixed(1)} ${y(s.values[i]).toFixed(1)}`;
-    if (!s.colorAt) return [{ d: "M" + s.values.map((_, i) => pt(i)).join(" L"), color: s.color }];
-    const runs: { d: string; color: string }[] = [];
-    let cur: { d: string; color: string } | null = null;
-    for (let i = 1; i < s.values.length; i++) {
-      const c = s.colorAt(i);
-      if (!cur || cur.color !== c) {
-        cur = { d: `M${pt(i - 1)}`, color: c };
-        runs.push(cur);
+    return [{ d: "M" + s.values.map((_, i) => pt(i)).join(" L"), color: s.color }];
+  }
+
+  /** Polygons filling the space between two series, split where they cross so each piece takes one colour. */
+  function gapShapes(): { d: string; color: string }[] {
+    const sa = series.find((s) => s.id === gap?.a);
+    const sb = series.find((s) => s.id === gap?.b);
+    if (!gap || !sa || !sb) return [];
+    const out: { d: string; color: string }[] = [];
+    const f = (n: number) => n.toFixed(1);
+    for (let i = 1; i < n; i++) {
+      const d0 = sa.values[i - 1] - sb.values[i - 1];
+      const d1 = sa.values[i] - sb.values[i];
+      const x0 = x(i - 1);
+      const x1 = x(i);
+      const colorOf = (d: number) => (d >= 0 ? gap.ahead : gap.behind);
+      if (d0 * d1 >= 0) {
+        out.push({
+          d: `M${f(x0)} ${f(y(sa.values[i - 1]))} L${f(x1)} ${f(y(sa.values[i]))} L${f(x1)} ${f(y(sb.values[i]))} L${f(x0)} ${f(y(sb.values[i - 1]))}Z`,
+          color: colorOf(d0 === 0 ? d1 : d0),
+        });
+      } else {
+        const t = d0 / (d0 - d1);
+        const xc = x0 + (x1 - x0) * t;
+        const yc = y(sa.values[i - 1] + (sa.values[i] - sa.values[i - 1]) * t);
+        out.push({ d: `M${f(x0)} ${f(y(sa.values[i - 1]))} L${f(xc)} ${f(yc)} L${f(x0)} ${f(y(sb.values[i - 1]))}Z`, color: colorOf(d0) });
+        out.push({ d: `M${f(xc)} ${f(yc)} L${f(x1)} ${f(y(sa.values[i]))} L${f(x1)} ${f(y(sb.values[i]))}Z`, color: colorOf(d1) });
       }
-      cur.d += ` L${pt(i)}`;
     }
-    return runs;
+    return out;
   }
 
   function onMove(e: React.PointerEvent<SVGRectElement>) {
@@ -112,6 +138,9 @@ export function LineChart({
             {fmtDay(times[i])}
           </text>
         ))}
+        {gapShapes().map((p, i) => (
+          <path key={`gap-${i}`} d={p.d} fill={p.color} fillOpacity={0.3} stroke="none" />
+        ))}
         {series.map((s) =>
           paths(s).map((p, i) => (
             <path
@@ -128,9 +157,9 @@ export function LineChart({
         )}
         {hover !== null && (
           <g>
-            <line x1={x(hover)} x2={x(hover)} y1={top} y2={top + h} stroke="var(--pewter)" strokeWidth={1} />
+            <line x1={x(hover)} x2={x(hover)} y1={top} y2={top + h} stroke="var(--scale)" strokeWidth={1} />
             {series.map((s) => (
-              <circle key={s.id} cx={x(hover)} cy={y(s.values[hover])} r={3.5} fill={s.colorAt ? s.colorAt(Math.max(1, hover)) : s.color} />
+              <circle key={s.id} cx={x(hover)} cy={y(s.values[hover])} r={3.5} fill={s.color} />
             ))}
           </g>
         )}

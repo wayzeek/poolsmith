@@ -7,11 +7,13 @@ import { useAccount } from "wagmi";
 import { vaultAbi } from "@poolsmith/abi";
 import { Charter } from "@/components/Charter";
 import { Hallmark } from "@/components/Hallmark";
+import { RangeDiagram } from "@/components/RangeDiagram";
 import { TxStatus } from "@/components/TxStatus";
 import { configTuple, hallmarkOf } from "@/lib/hallmark";
 import { shortHash } from "@/lib/format";
-import { useDeployment, useFirstWithHallmark, useStrategies } from "@/lib/hooks";
+import { useDeployment, useFirstWithHallmark, useMarket, useStrategies } from "@/lib/hooks";
 import { pctToE6, pctToTicks, ticksToPct, validate, type Rules } from "@/lib/rules";
+import { tickOfPrice } from "@/lib/record";
 import { useSend } from "@/lib/tx";
 import { fmtPct } from "@/lib/format";
 
@@ -40,6 +42,13 @@ const defaults: Form = {
   seedUsdc: "100",
   parent: "0",
 };
+
+const RULE_IDS = new Set(["width", "trigger", "cooldown", "max", "floor", "keeper", "royalty"]);
+
+/** The seed amounts, the parent and the button are not rules, so they do not heat the hallmark. */
+function isRuleInput(el: EventTarget | null): boolean {
+  return el instanceof HTMLInputElement && RULE_IDS.has(el.id);
+}
 
 function num(s: string): number {
   const n = Number(s);
@@ -99,11 +108,19 @@ function Field({
 
 export default function ForgePage() {
   const [f, setF] = useState<Form>(defaults);
-  const set = (k: keyof Form) => (v: string) => setF((p) => ({ ...p, [k]: v }));
+  /** True while a rule input has focus: the metal is hot only while the rules are being set. */
+  const [editing, setEditing] = useState(false);
+  /** The strike that just landed. Editing a rule afterwards starts a new, hot piece of metal. */
+  const [struck, setStruck] = useState<{ hash: string; isCopy: boolean } | null>(null);
+  const set = (k: keyof Form) => (v: string) => {
+    setStruck(null);
+    setF((p) => ({ ...p, [k]: v }));
+  };
   const { address } = useAccount();
   const { deployment, client } = useDeployment();
   const strategies = useStrategies();
   const { state, run } = useSend();
+  const market = useMarket();
 
   const rules: Required<Rules> = useMemo(
     () => ({
@@ -127,6 +144,8 @@ export default function ForgePage() {
   const hash = valid ? hallmarkOf(rules) : undefined;
   const existing = useFirstWithHallmark(hash);
   const isCopy = !!existing.data && existing.data > 0n;
+  /** The diagram is centred on the oracle price only; a pool price must not be labelled as one. */
+  const centerTick = market.data?.hasOracle ? tickOfPrice(market.data.price) : null;
   const mine = (strategies.data ?? []).filter((s) => address && s.smith.toLowerCase() === address.toLowerCase());
 
   const seedEthNum = num(f.seedEth);
@@ -138,6 +157,7 @@ export default function ForgePage() {
   const triggerTicks = rules.trigger;
 
   async function submit() {
+    setEditing(false);
     if (!valid || !seedOk || !deployment || !client || !hash || !seedRaw || !seedWei) return;
     const seed1 = seedRaw;
     const calls = [];
@@ -165,8 +185,21 @@ export default function ForgePage() {
       args: [configTuple(rules), seed1, BigInt(f.parent)],
       value: seedWei,
     });
-    await run(calls, isCopy ? "Forged. It is labelled a copy of an earlier strategy." : "Forged. Your strategy is the first to register this configuration.");
+    const ok = await run(calls, isCopy ? "Forged. It is labelled a copy of an earlier strategy." : "Forged. Your strategy is the first to register this configuration.");
+    if (ok) setStruck({ hash, isCopy });
   }
+
+  const shownHash = struck?.hash ?? hash;
+  const shownCopy = struck ? struck.isCopy : isCopy;
+  const heat = state.status === "working" ? "pending" : struck ? "struck" : hash && editing ? "hot" : undefined;
+  const struckId = struck
+    ? Math.max(
+        0,
+        ...(strategies.data ?? [])
+          .filter((s) => s.hallmark.toLowerCase() === struck.hash.toLowerCase() && address && s.smith.toLowerCase() === address.toLowerCase())
+          .map((s) => s.id),
+      )
+    : 0;
 
   return (
     <>
@@ -178,7 +211,9 @@ export default function ForgePage() {
       </div>
       <div className="forge-grid">
         <form
-          className="fields"
+          className="fields forge-form"
+          onFocus={(e) => setEditing(isRuleInput(e.target))}
+          onBlur={(e) => setEditing(isRuleInput(e.relatedTarget))}
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -290,42 +325,67 @@ export default function ForgePage() {
         </form>
 
         <aside className="preview" aria-live="polite">
-          <div>
-            {hash ? (
-              <Hallmark hash={hash} isCopy={isCopy} size="lg" strike />
-            ) : (
-              <Hallmark hash={"0x" + "00".repeat(32)} size="lg" label="No hallmark yet, the rules are incomplete" />
-            )}
-          </div>
-          {hash ? (
+          {shownHash ? (
+            <Hallmark hash={shownHash} isCopy={shownCopy} size="lg" heat={heat} />
+          ) : (
+            <Hallmark hash={"0x" + "00".repeat(32)} size="lg" label="No hallmark yet, the rules are incomplete" />
+          )}
+          {shownHash ? (
             <>
-              <p className="hash-text">{hash}</p>
-              <p className="status-line">
-                {isCopy ? (
-                  <>
-                    A copy of{" "}
-                    <Link href={`/strategy/${existing.data}`}>strategy {existing.data?.toString()}</Link>
-                  </>
-                ) : (
-                  "First registration of this configuration"
-                )}
-              </p>
-              <p className="hint">
-                {isCopy
-                  ? `Strategy ${existing.data?.toString()} registered ${shortHash(hash)} first. Yours would start with an empty record and carry the copy mark.`
-                  : "A pending forge can be copied from the mempool, so first registration is not proof of authorship."}
-              </p>
+              <p className="code">{shownHash}</p>
+              {struck ? (
+                <div className="struck-note">
+                  <p className="status-line">
+                    {struckId > 0 ? `Struck as strategy ${struckId}` : "Struck"}
+                    {struck.isCopy ? ", labelled a copy" : ", first registered"}
+                  </p>
+                  {struckId > 0 && (
+                    <p>
+                      <Link href={`/strategy/${struckId}`}>Open strategy {struckId}</Link>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <p className="status-line">
+                    {isCopy ? (
+                      <>
+                        A copy of <Link href={`/strategy/${existing.data}`}>strategy {existing.data?.toString()}</Link>
+                      </>
+                    ) : (
+                      "First registration of this configuration"
+                    )}
+                  </p>
+                  <p className="hint">
+                    {isCopy
+                      ? `Strategy ${existing.data?.toString()} registered ${shortHash(shownHash)} first. Yours would start with an empty record and carry the copy mark.`
+                      : "A pending forge can be copied from the mempool, so first registration is not proof of authorship."}
+                  </p>
+                </>
+              )}
             </>
           ) : (
             <p className="hint">Fill in every rule and the hallmark is struck here.</p>
           )}
-          <h2 className="head" style={{ fontSize: "var(--step-1)" }}>
-            The rules
-          </h2>
           {valid ? (
-            <Charter rules={{ ...rules }} small />
+            <>
+              <h2 className="head" style={{ fontSize: "var(--step-1)" }}>
+                Where the liquidity sits
+              </h2>
+              <RangeDiagram
+                half={widthTicks}
+                trigger={triggerTicks}
+                centerTick={centerTick}
+                oracleTick={centerTick}
+                label={`The floor spans every price. The base position runs ${fmtPct(ticksToPct(widthTicks))}% either side of the oracle price, and a rebalance is allowed once the price drifts ${fmtPct(ticksToPct(triggerTicks))}% from the centre.`}
+              />
+              <h2 className="head" style={{ fontSize: "var(--step-1)" }}>
+                The rules
+              </h2>
+              <Charter rules={{ ...rules }} small />
+            </>
           ) : (
-            <p className="hint">The rules appear here as sentences once each number is valid.</p>
+            <p className="hint">The range and the rules appear here once each number is valid.</p>
           )}
         </aside>
       </div>

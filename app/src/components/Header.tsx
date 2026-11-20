@@ -6,6 +6,7 @@ import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { allChains, deployments } from "@/lib/chains";
 import { useDeployment } from "@/lib/hooks";
 import { shortAddress } from "@/lib/format";
+import { MakerMark } from "./MakerMark";
 
 const links = [
   { href: "/", label: "Strategies" },
@@ -27,6 +28,7 @@ export function Header() {
     <header className="site-header">
       <div className="wrap">
         <Link href="/" className="wordmark">
+          <MakerMark />
           Poolsmith
         </Link>
         <nav className="nav" aria-label="Main">

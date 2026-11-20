@@ -45,6 +45,12 @@ export function summarise(entries: RecordEntry[], smith: string, price: number):
   return out;
 }
 
+/** The pool tick nearest a price given as USDC raw per wei. */
+export function tickOfPrice(price: number): number | null {
+  if (!(price > 0) || !Number.isFinite(price)) return null;
+  return Math.round(Math.log(price) / Math.log(1.0001));
+}
+
 /** USD price of one ETH at a tick of the pool (USDC raw per wei = 1.0001^tick). */
 export function tickToUsd(tick: number): number {
   return Math.pow(1.0001, tick) * 1e12;

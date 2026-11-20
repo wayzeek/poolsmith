@@ -9,6 +9,7 @@ import { loadFees,
   loadAllStrategies,
   loadOracle,
   loadPoolSqrtPrice,
+  loadResults,
   loadRecord,
   loadStrategy,
 } from "./chain-data";
@@ -59,6 +60,17 @@ export function useAccountIn(id: number, who: Address | undefined) {
     enabled: !!ctx && !!who,
     refetchInterval: 15_000,
     queryFn: () => loadAccount(ctx!.client, ctx!.deployment, id, who!),
+  });
+}
+
+/** Result against holding per strategy id, from one query shared by every row of the register. */
+export function useResults() {
+  const ctx = useCtx();
+  return useQuery({
+    queryKey: ["results", ctx?.chainId],
+    enabled: !!ctx,
+    refetchInterval: 30_000,
+    queryFn: () => loadResults(ctx!.client, ctx!.deployment),
   });
 }
 

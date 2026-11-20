@@ -139,7 +139,6 @@ function Mark({
 }) {
   const d = SHAPES[shape % SHAPES.length];
   const clip = `${uid}-clip`;
-  const glyphClip = `${uid}-glyph`;
   return (
     <svg viewBox="-4 -2 72 78" className="mark" aria-hidden="true" focusable="false">
       <defs>
@@ -159,7 +158,8 @@ function Mark({
         <path d={d} transform="translate(1.9 2.3)" className="mark-inner-shadow" />
       </g>
       <path d={d} className="mark-edge" />
-      <g id={glyphClip}>
+      <path d={d} className="mark-heat" />
+      <g>
         <g transform="translate(0.7 0.8)" className="glyph-light">
           {children}
         </g>
@@ -175,14 +175,18 @@ export function Hallmark({
   hash,
   isCopy = false,
   size = "md",
-  strike = false,
+  heat,
   label,
 }: {
   hash: string;
   isCopy?: boolean;
   size?: HallmarkSize;
-  /** Re-strike with a short animation whenever the hash or copy state changes. */
-  strike?: boolean;
+  /**
+   * Where the metal is in the forge: "hot" while the rules are still being set, "pending" while the forge
+   * transaction is in flight, "struck" once it has landed (the punches drop in turn and the plate cools).
+   * Leave unset for anything already forged.
+   */
+  heat?: "hot" | "pending" | "struck";
   label?: string;
 }) {
   const uid = useId().replace(/:/g, "");
@@ -215,11 +219,9 @@ export function Hallmark({
       )}
     </Mark>,
   ];
-  const key = strike ? `${hash}-${isCopy}` : "still";
   return (
     <span
-      key={key}
-      className={`hallmark hallmark-${size}${strike ? " strike" : ""}`}
+      className={`hallmark hallmark-${size}${heat === "pending" ? " hot pending" : heat ? ` ${heat}` : ""}`}
       role="img"
       aria-label={label ?? `Hallmark ${hash}${isCopy ? ", a copy" : ", first registered"}`}
     >

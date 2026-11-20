@@ -3,7 +3,7 @@ import type { TxState } from "@/lib/tx";
 export function TxStatus({ state }: { state: TxState }) {
   if (state.status === "working")
     return (
-      <p className="hint" role="status">
+      <p className="hint in-flight" role="status">
         {state.step} Confirm in your wallet, then wait for the block.
       </p>
     );

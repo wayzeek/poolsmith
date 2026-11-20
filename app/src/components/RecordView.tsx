@@ -74,8 +74,9 @@ export function RecordView({ strategy }: { strategy: StrategyData }) {
           <dd className="num">{fmtUsdc(Math.round(sum.feesCollected))}</dd>
         </div>
         <div className="fact">
-          <dt>Royalties paid, at each exit&rsquo;s price</dt>
+          <dt>Royalties paid</dt>
           <dd className="num">{fmtUsdc(Math.round(sum.royaltiesPaid))}</dd>
+          <dd className="hint">Each priced at the oracle price of its exit.</dd>
         </div>
         <div className="fact">
           <dt>Withdrawn results against holding</dt>

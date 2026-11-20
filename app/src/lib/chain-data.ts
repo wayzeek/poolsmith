@@ -120,6 +120,23 @@ const withdrawnEvent = getAbiItem({ abi: vaultAbi, name: "Withdrawn" });
 const rebalancedEvent = getAbiItem({ abi: vaultAbi, name: "Rebalanced" });
 const feesEvent = getAbiItem({ abi: vaultAbi, name: "FeesCollected" });
 
+/**
+ * What each strategy's depositors made against holding, summed over every withdrawal: one log query for all
+ * strategies, grouped by id, so the register does not read a full history per row.
+ */
+export async function loadResults(client: PublicClient, d: Deployment): Promise<Map<number, { withdrawals: number; resultVsHold: number }>> {
+  const logs = await client.getLogs({ address: d.vault, fromBlock: BigInt(d.deployBlock ?? 0), toBlock: "latest", event: withdrawnEvent });
+  const out = new Map<number, { withdrawals: number; resultVsHold: number }>();
+  for (const l of logs) {
+    const id = Number(l.args.strategyId);
+    const cur = out.get(id) ?? { withdrawals: 0, resultVsHold: 0 };
+    cur.withdrawals++;
+    cur.resultVsHold += Number(l.args.resultVsHold ?? 0n);
+    out.set(id, cur);
+  }
+  return out;
+}
+
 /** Every event of one strategy, oldest first, with block timestamps. */
 export async function loadRecord(client: PublicClient, d: Deployment, id: number): Promise<RecordEntry[]> {
   const base = { address: d.vault, fromBlock: BigInt(d.deployBlock ?? 0), toBlock: "latest" as const };

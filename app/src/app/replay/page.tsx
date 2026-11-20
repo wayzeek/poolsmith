@@ -29,7 +29,6 @@ function StrategyReplay({
   const gap = r.exitGross - r.exitHold;
   const gapPct = r.exitHold ? (gap / r.exitHold) * 100 : 0;
   const ahead = gap >= 0;
-  const ends = r.value.map((_, i) => (r.value[i] >= r.hold[i] ? "var(--ahead)" : "var(--behind)"));
 
   return (
     <section className="replay-strategy" aria-labelledby={`s-${index}`}>
@@ -49,21 +48,26 @@ function StrategyReplay({
           tipFormat={(n) => fmtUsdc(n)}
           label={`${name}: a depositor's position value against holding, hourly across the week. It finished ${usdFromRaw(Math.abs(gap))} ${ahead ? "ahead of" : "behind"} holding.`}
           series={[
-            { id: "hold", label: "Holding", values: r.hold, color: "var(--pewter)", dash: "5 4", width: 1.75 },
-            { id: "value", label: "Depositor value", values: r.value, color: "var(--ahead)", colorAt: (i) => ends[i], width: 2.5 },
+            { id: "hold", label: "Holding", values: r.hold, color: "var(--scale)", dash: "5 4", width: 1.75 },
+            { id: "value", label: "Depositor value", values: r.value, color: "var(--ink)", width: 2.25 },
           ]}
+          gap={{ a: "value", b: "hold", ahead: "var(--ahead)", behind: "var(--behind)" }}
         />
         <div className="legend">
           <span>
-            <i style={{ borderColor: "var(--pewter)", borderTopStyle: "dashed" }} />
+            <i style={{ borderColor: "var(--ink)" }} />
+            Depositor value
+          </span>
+          <span>
+            <i style={{ borderColor: "var(--scale)", borderTopStyle: "dashed" }} />
             Holding what was deposited
           </span>
           <span>
-            <i style={{ borderColor: "var(--ahead)" }} />
+            <i className="fill" style={{ background: "var(--ahead)" }} />
             Ahead of holding
           </span>
           <span>
-            <i style={{ borderColor: "var(--behind)" }} />
+            <i className="fill" style={{ background: "var(--behind)" }} />
             Behind holding
           </span>
         </div>
