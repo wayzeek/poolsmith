@@ -25,7 +25,7 @@ import { replayFor, type ReplaySummary } from "./replay-match.ts";
 import { positionOf, type Position } from "./position.ts";
 import { strategyAssets } from "./liquidity.ts";
 import { accountKey, loadWorld, type World } from "./world.ts";
-import { nameLabels, originalOf, type StrategyView } from "./stats.ts";
+import { displayName, nameLabels, originalOf, type StrategyView } from "./stats.ts";
 import type { ConfigData } from "./types.ts";
 
 /** The chain the app reads from: the wallet's chain when Poolsmith is deployed there, otherwise the default. */
@@ -269,11 +269,11 @@ export function useRegistry() {
     const list = views ?? [];
     const labels = nameLabels(list);
     return {
-      label: (v: StrategyView) => labels.get(v.id) ?? v.name,
+      label: (v: StrategyView) => labels.get(v.id) ?? `${displayName(v.name)} · #${v.id}`,
       /** The strategy this one copies, when it is a copy, with its display name. */
       original: (v: StrategyView) => {
         const o = originalOf(list, v);
-        return o ? { id: o.id, label: labels.get(o.id) ?? o.name } : undefined;
+        return o ? { id: o.id, label: labels.get(o.id) ?? `${displayName(o.name)} · #${o.id}` } : undefined;
       },
     };
   }, [views]);

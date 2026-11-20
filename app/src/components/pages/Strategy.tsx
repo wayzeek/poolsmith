@@ -143,7 +143,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
                 <p className="muted" style={{ marginTop: 4 }}>
                   {original ? (
                     <>
-                      A copy: these exact rules were first registered as <Link className="link" href={`/strategy/${original.id}`}>{original.label}</Link> (strategy {original.id}).
+                      A copy: these exact rules were first registered as <Link className="link" href={`/strategy/${original.id}`}>{original.label}</Link>.
                     </>
                   ) : view.strategy.isCopy ? (
                     "A copy of an earlier strategy."

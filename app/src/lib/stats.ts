@@ -197,25 +197,16 @@ export function originalOf(views: StrategyView[], v: StrategyView): StrategyView
 
 /**
  * How to show a strategy's name. Names are free text that anyone can choose, so two strategies can share one, and one
- * can imitate another. A name that appears more than once always carries the strategy's id.
+ * can imitate another, including by writing something that looks like an id. Every label therefore carries the
+ * strategy's real id, which only the vault assigns, so a name can never pass itself off as another strategy.
  */
 export function nameLabels(views: StrategyView[]): Map<number, string> {
-  const count = new Map<string, number>();
-  for (const v of views) count.set(nameKey(v.name), (count.get(nameKey(v.name)) ?? 0) + 1);
-  return new Map(
-    views.map((v) => {
-      const shown = displayName(v.name);
-      // A name that already contains something like "#3" could pass itself off as another strategy's id marker, so it
-      // always gets its real id appended too.
-      const needsId = (count.get(nameKey(v.name)) ?? 0) > 1 || /#\s*\p{Nd}/u.test(shown);
-      return [v.id, needsId ? `${shown} · #${v.id}` : shown];
-    }),
-  );
+  return new Map(views.map((v) => [v.id, `${displayName(v.name)} · #${v.id}`]));
 }
 
 /**
- * A name as it is shown: the same clean-up as `nameKey` without the case folding, so formatting and direction
- * characters can't reorder or hide part of it on screen.
+ * A name as it is shown: compatibility-normalised, with formatting, direction, control and blank-looking characters
+ * removed and white space collapsed, so no character can reorder or hide part of it on screen.
  */
 export function displayName(name: string): string {
   const shown = name
@@ -227,17 +218,3 @@ export function displayName(name: string): string {
   return shown || "Unnamed strategy";
 }
 
-/**
- * What a name looks like to a reader: compatibility-normalised (so full-width and ligature forms match plain ones),
- * with zero-width, formatting and control characters removed, runs of white space collapsed and case folded. Two names
- * with the same key look the same on screen. Lookalike letters from other alphabets are not folded; those are caught
- * by the copy line, which comes from the vault's own `isCopy`, never from a name.
- */
-export function nameKey(name: string): string {
-  return name
-    .normalize("NFKC")
-    .replace(/[\p{Cf}\p{Cc}]/gu, "")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .toLowerCase();
-}

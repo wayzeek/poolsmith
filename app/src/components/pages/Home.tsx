@@ -13,7 +13,7 @@ import { replayFor } from "@/lib/replay-match";
 import { useReplay, useWorld } from "@/lib/hooks";
 import { kindOf, shortOf } from "@/lib/meta";
 import { pieceRulesFor } from "@/lib/art/pieces";
-import type { StrategyView } from "@/lib/stats";
+import { displayName, type StrategyView } from "@/lib/stats";
 
 type SortKey = "name" | "tvl" | "fees7d" | "depositors" | "result" | "cut";
 
@@ -33,7 +33,7 @@ export function Home() {
     const val = (r: (typeof rows)[number]): number | string => {
       switch (sort.k) {
         case "name":
-          return r.v.name;
+          return displayName(r.v.name).toLowerCase();
         case "tvl":
           return r.v.tvl;
         case "fees7d":

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MIN_RECORD_WEEKS, WEEK, creatorRows, firstRegistration, nameLabels, originalOf, rankOf, rankStrategies, strategyView, type StrategyView } from "./stats.ts";
+import { MIN_RECORD_WEEKS, WEEK, creatorRows, firstRegistration, displayName, nameLabels, originalOf, rankOf, rankStrategies, strategyView, type StrategyView } from "./stats.ts";
 import type { AccountData, StrategyData } from "./types.ts";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
@@ -116,24 +116,22 @@ test("the first registration of a hallmark is the lowest id that shares it, and 
   assert.equal(firstRegistration(views, "0xcc"), undefined);
 });
 
-test("a name used twice shows the id, spoofing included, and a unique one stays plain", () => {
-  const labels = nameLabels([reg(1, "0x1", false, "Active ETH"), reg(3, "0x2", false, " active eth"), reg(4, "0x3", false, "Steady ETH")]);
+test("every label carries the real id, so no name can pass for another strategy", () => {
+  const labels = nameLabels([
+    reg(1, "0x1", false, "Active ETH"),
+    reg(3, "0x2", false, " active eth"),
+    reg(5, "0x5", false, "Safe ETH \u2055 #1"),
+    reg(6, "0x6", false, "Calm\u202E HTE"),
+    reg(7, "0x7", false, "\u3164\u2800"),
+  ]);
   assert.equal(labels.get(1), "Active ETH · #1");
   assert.equal(labels.get(3), "active eth · #3");
-  assert.equal(labels.get(4), "Steady ETH");
+  assert.equal(labels.get(5), "Safe ETH \u2055 #1 · #5");
+  assert.equal(labels.get(6), "Calm HTE · #6");
+  assert.equal(labels.get(7), "Unnamed strategy · #7");
 });
 
-test("names that look the same share a label: zero-width characters, doubled spaces, full-width forms and case do not hide a clash", () => {
-  const labels = nameLabels([reg(1, "0x1", false, "Active ETH"), reg(2, "0x2", false, "Active\u200B  ETH"), reg(3, "0x3", false, "ＡＣＴＩＶＥ ETH"), reg(4, "0x4", false, "Other")]);
-  assert.match(labels.get(1)!, /#1$/);
-  assert.match(labels.get(2)!, /#2$/);
-  assert.match(labels.get(3)!, /#3$/);
-  assert.equal(labels.get(4), "Other");
-});
-
-test("a name that imitates an id marker, or hides direction characters, always shows its real id", () => {
-  const labels = nameLabels([reg(1, "0x1", false, "Active ETH"), reg(5, "0x5", false, "Safe ETH · #1"), reg(6, "0x6", false, "Calm\u202E HTE")]);
-  assert.equal(labels.get(1), "Active ETH");
-  assert.equal(labels.get(5), "Safe ETH · #1 · #5");
-  assert.equal(labels.get(6), "Calm HTE");
+test("a blank-looking name falls back to a plain label", () => {
+  assert.equal(displayName("\u3164\u2800"), "Unnamed strategy");
+  assert.equal(displayName("Active\u200B  ETH"), "Active ETH");
 });
