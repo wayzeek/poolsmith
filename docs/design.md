@@ -90,7 +90,7 @@ A position needs both tokens in the strategy's current mix, so a depositor holdi
 
 ## Demo strategies
 
-Smith settings are choices, not protocol values. The two demo strategies tie theirs to ETH's own volatility, measured from Chainlink history during the build (about 3.5% a day as a placeholder):
+Smith settings are choices, not protocol values. The two demo strategies tie theirs to ETH's own volatility, measured from the 30 days of Chainlink history before each replayed week (2.45% a day before 2 November, 2.67% before 9 November):
 
 - **Active ETH**: range ±1 day of volatility, re-centre when the price moves half the width from the centre, cooldown of one Chainlink update, 24-hour limit set from the expected number of such moves per day, floor 10%, royalty 20%.
 - **Steady ETH**: range ±1 week of volatility (daily × √7), the same trigger, cooldown and limit rules, floor 25%, royalty 10%.

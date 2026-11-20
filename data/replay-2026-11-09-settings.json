@@ -1,0 +1,39 @@
+{
+  "week": "2026-11-09",
+  "startTime": 1794182400,
+  "startPrice": 211870292474,
+  "dailyVolatility": 0.026718645732168665,
+  "meanChainlinkUpdateSeconds": 2550,
+  "source": "hourly log returns of Chainlink ETH/USD on Ethereum over the 30 days before 2026-11-09; the feed moves in 0.5% steps or hourly, so this staircase understates market volatility somewhat",
+  "strategies": [
+    {
+      "name": "Active ETH",
+      "halfWidth": 264,
+      "trigger": 264,
+      "cooldown": 2550,
+      "maxRebalancesPerDay": 1,
+      "floorShareE6": 100000,
+      "royaltyE6": 200000,
+      "keeperShareE6": 3,
+      "why": "range +-1 day of volatility"
+    },
+    {
+      "name": "Steady ETH",
+      "halfWidth": 684,
+      "trigger": 684,
+      "cooldown": 2550,
+      "maxRebalancesPerDay": 1,
+      "floorShareE6": 250000,
+      "royaltyE6": 100000,
+      "keeperShareE6": 7,
+      "why": "range +-1 week of volatility"
+    }
+  ],
+  "notes": [
+    "trigger = half the range width: re-centre when the price reaches the range edge",
+    "cooldown = mean interval between Chainlink updates in the history window",
+    "maxRebalancesPerDay = ceil(expected band exits per day) = ceil(vol^2 / halfWidth^2)",
+    "floor and royalty values only make the two strategies differ (design doc, Demo strategies)",
+    "keeperShareE6 is set by script/data/calibrate_keeper.py from a first replay pass: the share of fees the week's rebalances cost in gas at Unichain's base fee"
+  ]
+}

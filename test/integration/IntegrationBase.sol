@@ -54,7 +54,7 @@ abstract contract IntegrationBase is Test {
 
         manager = new PoolManager(address(this));
         usdc = new MockUSDC();
-        ethUsd = new MockAggregator(8, int256(ETH_PRICE));
+        ethUsd = new MockAggregator(8, int256(_initialEthPrice()));
         usdcUsd = new MockAggregator(8, 1e8);
         swapRouter = new PoolSwapTest(manager);
 
@@ -86,6 +86,11 @@ abstract contract IntegrationBase is Test {
 
         key = hook.poolKey();
         poolId = hook.poolId();
+    }
+
+    /// @notice ETH/USD answer the feed starts at (8 decimals); the replay starts from real history instead
+    function _initialEthPrice() internal view virtual returns (uint256) {
+        return ETH_PRICE;
     }
 
     /*//////////////////////////////////////////////////////////////

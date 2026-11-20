@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.26;
+
+import {Script, console} from "forge-std/Script.sol";
+import {PoolManager} from "@uniswap/v4-core/src/PoolManager.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {PoolModifyLiquidityTest} from "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol";
+import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+
+import {PoolsmithHook} from "../src/contracts/PoolsmithHook.sol";
+import {PoolsmithVault} from "../src/contracts/PoolsmithVault.sol";
+import {PoolsmithZapper} from "../src/contracts/PoolsmithZapper.sol";
+import {IPoolsmithVault} from "../src/interfaces/IPoolsmithVault.sol";
+import {HookMiner} from "../src/vendor/uniswap-hookminer/HookMiner.sol";
+import {MockAggregator} from "../test/mocks/MockAggregator.sol";
+import {MockUSDC} from "../test/mocks/MockUSDC.sol";
+import {PoolsmithParams} from "./PoolsmithParams.sol";
+
+/// @title LocalDemo
+/// @notice Deploys a complete Poolsmith on a local anvil chain for the frontend: PoolManager, mock feeds at the
+///         start of the replay week, mock USDC, hook, vault, zapper, a seeded outside pool, and the two demo
+///         strategies with the replay week's settings (REPLAY_WEEK, 2026-11-09 when unset). Writes the addresses to
+///         deployments/local.json
+/// @dev anvil &  forge script script/LocalDemo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast \
+///        --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
+///        --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+contract LocalDemo is Script {
+    using StateLibrary for IPoolManager;
+
+    address internal constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
+
+    function run() external {
+        string memory _json =
+            vm.readFile(string.concat("data/replay-", vm.envOr("REPLAY_WEEK", string("2026-11-09")), "-settings.json"));
+        uint256 _price = vm.parseJsonUint(_json, ".startPrice");
+
+        vm.startBroadcast();
+        address _me = msg.sender;
+        PoolManager _manager = new PoolManager(_me);
+        MockUSDC _usdc = new MockUSDC();
+        MockAggregator _ethUsd = new MockAggregator(8, int256(_price));
+        MockAggregator _usdcUsd = new MockAggregator(8, 1e8);
+
+        address _predictedVault = vm.computeCreateAddress(_me, vm.getNonce(_me) + 1);
+        bytes memory _args = abi.encode(
+            address(_manager),
+            _predictedVault,
+            address(_usdc),
+            PoolsmithParams.TICK_SPACING,
+            PoolsmithParams.MAX_TEMP_FEE_BLOCK_GAP,
+            PoolsmithParams.feeConfig()
+        );
+        (, bytes32 _salt) =
+            HookMiner.find(CREATE2_DEPLOYER, PoolsmithParams.HOOK_FLAGS, type(PoolsmithHook).creationCode, _args);
+        PoolsmithHook _hook = new PoolsmithHook{salt: _salt}(
+            _manager,
+            _predictedVault,
+            address(_usdc),
+            PoolsmithParams.TICK_SPACING,
+            PoolsmithParams.MAX_TEMP_FEE_BLOCK_GAP,
+            PoolsmithParams.feeConfig()
+        );
+        PoolsmithVault _vault = new PoolsmithVault(
+            _manager, _hook, _ethUsd, _usdcUsd, PoolsmithParams.FEED_HEARTBEAT, PoolsmithParams.FEED_HEARTBEAT
+        );
+
+        // Outside pool at the oracle price. Its 1e15 liquidity (about 22 ETH and 46k USDC full range) is ten times
+        // the demo strategies' seeds, so a demo-sized zap moves it little; on testnet its size is whatever the
+        // faucets allow.
+        PoolKey memory _outside = PoolKey({
+            currency0: Currency.wrap(address(0)),
+            currency1: Currency.wrap(address(_usdc)),
+            fee: 500,
+            tickSpacing: 10,
+            hooks: IHooks(address(0))
+        });
+        (uint160 _sqrt,,,) = IPoolManager(address(_manager)).getSlot0(_hook.poolId());
+        _manager.initialize(_outside, _sqrt);
+        PoolModifyLiquidityTest _lp = new PoolModifyLiquidityTest(_manager);
+        _usdc.mint(_me, 100_000_000e6);
+        _usdc.approve(address(_lp), type(uint256).max);
+        _lp.modifyLiquidity{value: 500 ether}(
+            _outside, ModifyLiquidityParams({tickLower: -887270, tickUpper: 887270, liquidityDelta: 1e15, salt: 0}), ""
+        );
+        PoolsmithZapper _zapper = new PoolsmithZapper(_vault, _outside);
+        PoolSwapTest _swapRouter = new PoolSwapTest(_manager);
+
+        // The two demo strategies with the replay week's settings.
+        _usdc.approve(address(_vault), type(uint256).max);
+        for (uint256 _i; _i < 2; _i++) {
+            string memory _k = string.concat(".strategies[", vm.toString(_i), "]");
+            IPoolsmithVault.StrategyConfig memory _c = IPoolsmithVault.StrategyConfig({
+                halfWidth: int24(int256(vm.parseJsonUint(_json, string.concat(_k, ".halfWidth")))),
+                trigger: int24(int256(vm.parseJsonUint(_json, string.concat(_k, ".trigger")))),
+                cooldown: uint32(vm.parseJsonUint(_json, string.concat(_k, ".cooldown"))),
+                maxRebalancesPerDay: uint16(vm.parseJsonUint(_json, string.concat(_k, ".maxRebalancesPerDay"))),
+                floorShareE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".floorShareE6"))),
+                keeperShareE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".keeperShareE6"))),
+                royaltyE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".royaltyE6")))
+            });
+            _vault.forge{value: 1 ether}(_c, _price / 100, 0);
+        }
+        vm.stopBroadcast();
+
+        string memory _o = "deployments";
+        vm.serializeUint(_o, "chainId", block.chainid);
+        vm.serializeAddress(_o, "poolManager", address(_manager));
+        vm.serializeAddress(_o, "usdc", address(_usdc));
+        vm.serializeAddress(_o, "ethUsdFeed", address(_ethUsd));
+        vm.serializeAddress(_o, "usdcUsdFeed", address(_usdcUsd));
+        vm.serializeAddress(_o, "hook", address(_hook));
+        vm.serializeAddress(_o, "zapper", address(_zapper));
+        vm.serializeAddress(_o, "swapRouter", address(_swapRouter));
+        string memory _out = vm.serializeAddress(_o, "vault", address(_vault));
+        vm.writeJson(_out, "deployments/local.json");
+        console.log("vault", address(_vault));
+    }
+}
