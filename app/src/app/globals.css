@@ -9,6 +9,8 @@
   --up:#1c7048; --down:#b4322a;
   --s1:8px; --s2:16px; --s3:24px; --s4:40px; --s5:64px; --s6:104px;
   --gut:24px; --max:1120px; --label:200px;
+  /* the sticky nav: 56px bar plus its 1px border; sticky panels sit below it */
+  --navh:57px;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -104,13 +106,13 @@ td .nm:hover{text-decoration:underline}
 
 /* layout */
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:var(--s5);align-items:start}
-.aside{position:sticky;top:var(--s3)}
+.aside{position:sticky;top:calc(var(--navh) + var(--s3))}
 .shead{display:flex;gap:var(--s3);align-items:center;margin-bottom:var(--s4)}
 .metric{margin-bottom:var(--s4)}
 .metric .display{padding:2px 0}
 .metric p{margin-top:var(--s1)}
 .build{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:var(--s5);align-items:start}
-.preview{position:sticky;top:var(--s3)}
+.preview{position:sticky;top:calc(var(--navh) + var(--s3))}
 .preview p{margin:0 0 var(--s2)}
 .rangesvg{width:100%;height:auto;display:block;margin:0 0 var(--s3)}
 .rangesvg text{font-family:inherit}
