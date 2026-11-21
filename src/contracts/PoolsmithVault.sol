@@ -30,6 +30,7 @@ import {IPoolsmithVault} from "../interfaces/IPoolsmithVault.sol";
 import {IPoolsmithZapCallback} from "../interfaces/IPoolsmithZapCallback.sol";
 import {RoyaltyLib} from "../libraries/RoyaltyLib.sol";
 import {SharesLib} from "../libraries/SharesLib.sol";
+import {AutopilotLib} from "../libraries/AutopilotLib.sol";
 
 /// @title PoolsmithVault
 /// @notice Owns every position in Poolsmith's ETH/USDC pool and keeps each strategy's books. See IPoolsmithVault
@@ -60,6 +61,15 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     ///      refunds, rounded up to the next thousand so small code changes stay covered. Storage refunds (at most a
     ///      fifth of the transaction since EIP-3529) are not visible on-chain and stay with the caller
     uint256 public constant POKE_GAS_OVERHEAD = 52_000;
+
+    /// @inheritdoc IPoolsmithVault
+    uint256 public constant REBALANCE_GAS_CAP = AutopilotLib.REBALANCE_GAS_CAP;
+    /// @inheritdoc IPoolsmithVault
+    uint256 public constant SWAP_CANDIDATE_GAS_OVERHEAD = AutopilotLib.CANDIDATE_GAS_OVERHEAD;
+    /// @inheritdoc IPoolsmithVault
+    uint256 public constant SWAP_SHARED_GAS_OVERHEAD = AutopilotLib.SHARED_GAS_OVERHEAD;
+    /// @inheritdoc IPoolsmithVault
+    uint256 public constant MAX_SWAP_CANDIDATES = AutopilotLib.MAX_CANDIDATES;
 
     /// @notice 100% in millionths
     uint256 internal constant _ONE_E6 = 1e6;
@@ -168,6 +178,12 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     /// @notice Restricts the unlock callback to the PoolManager
     modifier onlyPoolManager() {
         _onlyPoolManager();
+        _;
+    }
+
+    /// @notice Restricts the in-swap rebalance to the pool's hook
+    modifier onlyHook() {
+        if (msg.sender != address(HOOK)) revert PoolsmithVault_NotHook();
         _;
     }
 
@@ -349,6 +365,68 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     }
 
     /// @inheritdoc IPoolsmithVault
+    /// @dev Runs inside the PoolManager's unlock of the swapper, so it never unlocks, syncs, settles or takes. The
+    ///      guard check comes first because a zapper swaps from inside `withdrawFor` while the vault is mid-operation
+    function onSwap(address _sender, uint256[] calldata _ids, bool _rewardInCurrency0, uint256 _maxReward)
+        external
+        onlyHook
+        returns (uint256 _reward)
+    {
+        if (_reentrancyGuardEntered()) return 0;
+        _reward = _onSwap(_sender, _ids, _rewardInCurrency0, _maxReward);
+    }
+
+    /// @inheritdoc IPoolsmithVault
+    /// @dev Deliberately not `nonReentrant`: `onSwap` holds the guard when it calls this
+    function rebalanceOne(
+        uint256 _id,
+        address _sender,
+        uint256 _priceX96,
+        bool _rewardInCurrency0,
+        uint256 _maxReward,
+        bool _chargeShared
+    ) external returns (uint256 _reward) {
+        if (msg.sender != address(this)) revert PoolsmithVault_NotSelf();
+        uint256 _gasStart = gasleft();
+        Strategy storage _s = _strategies[_id];
+        (uint160 _sqrtPriceX96, int24 _poolTick,,) = POOL_MANAGER.getSlot0(_POOL_ID);
+        int24 _oracleTickNow = _oracleTick(_priceX96);
+
+        // Fees come first because they fund the reward: a strategy whose budget is empty until its fees are
+        // collected is not a free ride. If, once collected, it still cannot pay the swapper in this swap's currency
+        // the swapper would spend about 600k gas for nothing, so the call reverts (undoing the collection) and the
+        // candidate is skipped.
+        _collectFees(_id, _s);
+        uint256 _available = _rewardInCurrency0 ? _s.budget0 : _s.budget1;
+        if (_available == 0 || _maxReward == 0) revert PoolsmithVault_NoReward();
+        bool _moved = _rebalanceCore(_id, _s, _sqrtPriceX96, _poolTick, _oracleTickNow);
+
+        uint256 _reward0;
+        uint256 _reward1;
+        if (_moved) {
+            // The swapper is paid in its own unspecified currency, so only that currency's budget pays.
+            uint256 _owed = _gasReimbursement(
+                _gasStart - gasleft() + SWAP_CANDIDATE_GAS_OVERHEAD + (_chargeShared ? SWAP_SHARED_GAS_OVERHEAD : 0)
+            );
+            if (_rewardInCurrency0) {
+                _reward0 = _owed < _s.budget0 ? _owed : _s.budget0;
+                if (_reward0 > _maxReward) _reward0 = _maxReward;
+                _s.budget0 -= _reward0;
+                _reward = _reward0;
+            } else {
+                _reward1 = FullMath.mulDiv(_owed, _priceX96, FixedPoint96.Q96);
+                if (_reward1 > _s.budget1) _reward1 = _s.budget1;
+                if (_reward1 > _maxReward) _reward1 = _maxReward;
+                _s.budget1 -= _reward1;
+                _reward = _reward1;
+            }
+        }
+        emit Rebalanced(
+            _id, _sender, _s.baseLower, _s.baseUpper, _s.limitLower, _s.limitUpper, _oracleTickNow, _reward0, _reward1
+        );
+    }
+
+    /// @inheritdoc IPoolsmithVault
     function cancelNonce(uint256 _nonce) external {
         nonceUsed[msg.sender][_nonce] = true;
         emit NonceCancelled(msg.sender, _nonce);
@@ -429,6 +507,14 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     /// @inheritdoc IPoolsmithVault
     function hallmarkOf(StrategyConfig calldata _config) public pure returns (bytes32 _hallmark) {
         _hallmark = keccak256(abi.encode(_config));
+    }
+
+    /// @inheritdoc IPoolsmithVault
+    function isDue(uint256 _strategyId) external view returns (bool _due) {
+        if (_strategyId == 0 || _strategyId > strategyCount) return false;
+        (uint256 _priceX96, bool _fresh,) = _readOracle();
+        if (!_fresh) return false;
+        _due = _rulesAllow(_strategyId, _strategies[_strategyId], _oracleTick(_priceX96));
     }
 
     /// @inheritdoc IPoolsmithVault
@@ -597,21 +683,11 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         if (!_insideBand(_sqrtPriceX96, _priceX96)) revert PoolsmithVault_PriceOutsideBand();
 
         _collectFees(_id, _s);
-
-        // Pull the base and limit ranges out entirely; the floor never moves.
-        (int24 _oldBaseLower, int24 _oldBaseUpper) = (_s.baseLower, _s.baseUpper);
-        (uint256 _b0, uint256 _b1) = _removeLiquidity(_id, _BASE, _s.baseLower, _s.baseUpper, _s.baseLiquidity);
-        (uint256 _l0, uint256 _l1) = _removeLiquidity(_id, _LIMIT, _s.limitLower, _s.limitUpper, _s.limitLiquidity);
-
-        (uint256 _left0, uint256 _left1) =
-            _place(_id, _s, _sqrtPriceX96, _poolTick, _oracleTickNow, _s.idle0 + _b0 + _l0, _s.idle1 + _b1 + _l1);
-        _s.idle0 = _left0;
-        _s.idle1 = _left1;
-        _recordRebalance(_id, _s);
+        bool _moved = _rebalanceCore(_id, _s, _sqrtPriceX96, _poolTick, _oracleTickNow);
 
         uint256 _reward0;
         uint256 _reward1;
-        if (_s.baseLower != _oldBaseLower || _s.baseUpper != _oldBaseUpper) {
+        if (_moved) {
             // The reward is owed in ETH; the ETH budget pays first and the USDC budget covers the rest at the
             // oracle price, both capped by what the budget holds.
             uint256 _owed = _keeperReward(_id, _gasStart);
@@ -626,6 +702,90 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         emit Rebalanced(
             _id, _caller, _s.baseLower, _s.baseUpper, _s.limitLower, _s.limitUpper, _oracleTickNow, _reward0, _reward1
         );
+    }
+
+    /// @notice The rebalance itself, shared by `poke` and the in-swap path: pulls the base and limit ranges out,
+    ///         places them again around the oracle price and logs the rebalance. The caller has already checked the
+    ///         oracle, the strategy's rules and the band, and collected the fees
+    /// @param _id Strategy id
+    /// @param _s Strategy
+    /// @param _sqrtPriceX96 Pool price
+    /// @param _poolTick Pool tick
+    /// @param _oracleTickNow Oracle price as a tick
+    /// @return _moved True when the base range moved, which is when the caller is owed a reward
+    function _rebalanceCore(
+        uint256 _id,
+        Strategy storage _s,
+        uint160 _sqrtPriceX96,
+        int24 _poolTick,
+        int24 _oracleTickNow
+    ) internal returns (bool _moved) {
+        // Pull the base and limit ranges out entirely; the floor never moves.
+        (int24 _oldBaseLower, int24 _oldBaseUpper) = (_s.baseLower, _s.baseUpper);
+        (uint256 _b0, uint256 _b1) = _removeLiquidity(_id, _BASE, _s.baseLower, _s.baseUpper, _s.baseLiquidity);
+        (uint256 _l0, uint256 _l1) = _removeLiquidity(_id, _LIMIT, _s.limitLower, _s.limitUpper, _s.limitLiquidity);
+
+        (uint256 _left0, uint256 _left1) =
+            _place(_id, _s, _sqrtPriceX96, _poolTick, _oracleTickNow, _s.idle0 + _b0 + _l0, _s.idle1 + _b1 + _l1);
+        _s.idle0 = _left0;
+        _s.idle1 = _left1;
+        _recordRebalance(_id, _s);
+        _moved = _s.baseLower != _oldBaseLower || _s.baseUpper != _oldBaseUpper;
+    }
+
+    /// @notice Body of `onSwap`, under the reentrancy guard so nothing can re-enter the vault while it rebalances
+    /// @param _sender The swap's caller, named in `Rebalanced`
+    /// @param _ids Candidate strategy ids
+    /// @param _rewardInCurrency0 Whether rewards are paid in ETH (else USDC)
+    /// @param _maxReward Most all rewards together may add up to
+    /// @return _reward Total reward claims moved to the hook
+    function _onSwap(address _sender, uint256[] calldata _ids, bool _rewardInCurrency0, uint256 _maxReward)
+        internal
+        nonReentrant
+        returns (uint256 _reward)
+    {
+        uint256 _count = _ids.length < MAX_SWAP_CANDIDATES ? _ids.length : MAX_SWAP_CANDIDATES;
+        bool _paidShared;
+        if (_count == 0 || _maxReward == 0) return 0;
+
+        // The oracle is read once for every candidate; a stale reading or a pool pushed off the oracle skips all.
+        (uint256 _priceX96, bool _fresh,) = _readOracle();
+        if (!_fresh) return 0;
+        (uint160 _sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(_POOL_ID);
+        if (!_insideBand(_sqrtPriceX96, _priceX96)) return 0;
+        int24 _oracleTickNow = _oracleTick(_priceX96);
+
+        for (uint256 _i; _i < _count; _i++) {
+            uint256 _id = _ids[_i];
+            if (_i != 0 && _id == _ids[0]) continue;
+            // Out of gas for another capped rebalance plus settlement: leave the rest alone.
+            if (gasleft() < AutopilotLib.REBALANCE_GAS_CAP + AutopilotLib.SETTLE_RESERVE) break;
+            // Nothing left to pay a further candidate from: the swapper's whole unspecified amount is spoken for.
+            if (_reward >= _maxReward) break;
+            if (_id == 0 || _id > strategyCount) continue;
+            if (!_rulesAllow(_id, _strategies[_id], _oracleTickNow)) continue;
+            // A failing candidate reverts every pool change it made and is skipped; the next one still runs.
+            try this.rebalanceOne{gas: REBALANCE_GAS_CAP}(
+                _id, _sender, _priceX96, _rewardInCurrency0, _maxReward - _reward, !_paidShared
+            ) returns (
+                uint256 _paid
+            ) {
+                _reward += _paid;
+                // Only a candidate that was paid has carried the shared charge; one that did not move passes it on.
+                if (_paid != 0) _paidShared = true;
+            } catch {}
+        }
+
+        // Settle with claims only: a swap's unlock belongs to the swapper, so nothing may be synced, settled or taken.
+        _netClaims();
+        if (
+            POOL_MANAGER.currencyDelta(address(this), Currency.wrap(address(0))) != 0
+                || POOL_MANAGER.currencyDelta(address(this), Currency.wrap(USDC)) != 0
+        ) revert PoolsmithVault_DeltaNotZero();
+        if (_reward != 0) {
+            Currency _rewardCurrency = _rewardInCurrency0 ? Currency.wrap(address(0)) : Currency.wrap(USDC);
+            POOL_MANAGER.transfer(address(HOOK), _rewardCurrency.toId(), _reward);
+        }
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -801,8 +961,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     /// @param _gasStart gasleft() on entering the unlock callback
     /// @return _reward Wei owed to the caller before the budget cap
     function _keeperReward(uint256 _id, uint256 _gasStart) internal view returns (uint256 _reward) {
-        uint256 _gasUsed = _gasStart - gasleft() + POKE_GAS_OVERHEAD;
-        _reward = _gasUsed * block.basefee;
+        _reward = _gasReimbursement(_gasStart - gasleft() + POKE_GAS_OVERHEAD);
         if (_L1_GAS_ORACLE.code.length != 0) {
             try IGasPriceOracle(_L1_GAS_ORACLE).getL1Fee(abi.encodeCall(IPoolsmithVault.poke, (_id))) returns (
                 uint256 _l1Fee
@@ -810,6 +969,13 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
                 _reward += _l1Fee;
             } catch {}
         }
+    }
+
+    /// @notice Wei owed for an amount of gas at the block's base fee
+    /// @param _gasUsed Gas to reimburse
+    /// @return _wei Reimbursement
+    function _gasReimbursement(uint256 _gasUsed) internal view returns (uint256 _wei) {
+        _wei = _gasUsed * block.basefee;
     }
 
     /*//////////////////////////////////////////////////////////////

@@ -262,6 +262,15 @@ interface IPoolsmithVault {
 
     /// @notice A PoolManager callback came from somewhere other than the PoolManager
     error PoolsmithVault_NotPoolManager();
+    /// @notice Only the pool's hook can run the in-swap rebalance
+    error PoolsmithVault_NotHook();
+    /// @notice Only the vault itself can run one gas-capped rebalance
+    error PoolsmithVault_NotSelf();
+    /// @notice The vault's PoolManager balance did not net to zero, so the in-swap rebalance is abandoned
+    error PoolsmithVault_DeltaNotZero();
+    /// @notice A strategy cannot pay the swapper in the swap's currency even after collecting its fees, so
+    ///         rebalancing it inside the swap would cost the swapper gas for nothing
+    error PoolsmithVault_NoReward();
     /// @notice The hook was deployed for a different vault
     error PoolsmithVault_HookMismatch();
     /// @notice A strategy setting is out of range
@@ -301,6 +310,20 @@ interface IPoolsmithVault {
 
     /// @notice The Uniswap v4 PoolManager
     function POOL_MANAGER() external view returns (IPoolManager _poolManager);
+
+    /// @notice Gas cap of each in-swap rebalance; a rebalance that needs more is skipped
+    function REBALANCE_GAS_CAP() external view returns (uint256 _cap);
+
+    /// @notice Gas an in-swap rebalance costs outside its own meter, charged on top of the metered gas for every
+    ///         candidate that rebalances
+    function SWAP_CANDIDATE_GAS_OVERHEAD() external view returns (uint256 _overhead);
+
+    /// @notice Gas the swap spends once however many candidates rebalance (decode, oracle reads, netting, the
+    ///         claims transfer, the hook's burn), charged once, to the first candidate that rebalances
+    function SWAP_SHARED_GAS_OVERHEAD() external view returns (uint256 _overhead);
+
+    /// @notice Most strategies the hook may offer to one swap; the hook and the scripts read the same number
+    function MAX_SWAP_CANDIDATES() external view returns (uint256 _max);
 
     /// @notice The pool's hook
     function HOOK() external view returns (IPoolsmithHook _hook);
@@ -402,6 +425,61 @@ interface IPoolsmithVault {
     /// @notice Rebalances a strategy if its rules allow it now, paying the caller from the keeper budget
     /// @param _strategyId Strategy id
     function poke(uint256 _strategyId) external;
+
+    /// @notice Called by the hook from inside a swap: re-centres up to two of the offered strategies whose rules allow
+    ///         it, and pays each one's keeper reward from its budget as ERC-6909 claims moved to the hook
+    /// @dev For the pool's hook only. Never reverts the swap: the hook catches every failure. Returns 0 without doing anything while the vault
+    ///      is mid-operation (a zapper swapping inside a withdrawal), when the oracle is stale or the pool is outside
+    ///      the no-arbitrage band. Each strategy runs in a gas-capped call of its own, so one that fails is skipped
+    ///      and the others still run. Settles the vault's PoolManager balance with ERC-6909 mint and burn only and
+    ///      reverts if any of it stays open, which the hook turns into a skipped autopilot
+    /// @param _sender The swap's caller as the PoolManager saw it, named in `Rebalanced`
+    /// @param _ids Candidate strategy ids, in order of preference
+    /// @param _rewardInCurrency0 Whether the swapper's unspecified currency is ETH (else USDC); the reward is paid in it
+    /// @param _maxReward Most the swapper can be paid in all, the size of its own unspecified amount, so a reward
+    ///        never flips the sign of what the swapper pays or receives; 0 skips autopilot
+    ///
+    ///      The reward is paid to whoever the PoolManager sees as the swapper, which is the router in a typical swap,
+    ///      not the end user behind it. The rebalance runs after the swap, so a swapper who pushes the pool towards
+    ///      the band's edge widens the band the vault checks (the fee it reads includes that move), exactly as a
+    ///      swap followed by a poke does today; the band stays a bound on the move, not on who makes it.
+    ///
+    ///      Any third party may also `settleFor` the vault inside the swapper's unlock. The vault nets that surplus
+    ///      into ERC-6909 claims it does not book, so the claims it holds can exceed its ledgers, never fall below
+    ///      them; nobody is paid from it and it cannot be withdrawn, so it is a gift to no one
+    ///
+    ///      The swap's own L1 data fee is not part of the reward: the calldata is the router's, and the 32 to 64
+    ///      bytes of hookData the autopilot adds are far below one percent of what a rebalance costs
+    /// @return _reward Claims of the reward currency moved to the hook, for it to burn and pass to the swapper
+    function onSwap(address _sender, uint256[] calldata _ids, bool _rewardInCurrency0, uint256 _maxReward)
+        external
+        returns (uint256 _reward);
+
+    /// @notice Runs one rebalance on behalf of `onSwap`, inside the gas cap, and returns its reward
+    /// @dev Not for integrators: only the vault can call it, as a self-call from `onSwap`. It is external so that a
+    ///      failure, which reverts every pool change it made, is caught by `onSwap` instead of aborting the swap.
+    ///      Reverts with `PoolsmithVault_NoReward` when the strategy cannot pay in the swap's currency
+    /// @param _id Strategy id
+    /// @param _sender Who is named in `Rebalanced`
+    /// @param _priceX96 Oracle price read once by `onSwap`
+    /// @param _rewardInCurrency0 Whether the reward is paid in ETH (else USDC)
+    /// @param _maxReward Most this rebalance may pay, in the reward currency
+    /// @param _chargeShared Whether the per-swap overhead is charged to this rebalance (the first one of the swap)
+    /// @return _reward Reward taken from the strategy's budget, in the reward currency
+    function rebalanceOne(
+        uint256 _id,
+        address _sender,
+        uint256 _priceX96,
+        bool _rewardInCurrency0,
+        uint256 _maxReward,
+        bool _chargeShared
+    ) external returns (uint256 _reward);
+
+    /// @notice Whether a strategy's own rules let it rebalance right now: the oracle is fresh, its drift has passed
+    ///         the trigger, the cooldown is over and the day's limit is not spent. Says nothing about the pool price
+    ///         or the keeper budget, which the rebalance checks itself
+    /// @param _strategyId Strategy id
+    function isDue(uint256 _strategyId) external view returns (bool _due);
 
     /// @notice Marks one of the caller's authorisation nonces used, cancelling a signature made with it
     /// @param _nonce The nonce

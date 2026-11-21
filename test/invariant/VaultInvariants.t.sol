@@ -41,6 +41,10 @@ contract VaultHandler {
     function claim(uint256 _smith) external {
         T.h_claim(_smith);
     }
+
+    function arbWithAutopilot(uint256 _pick) external {
+        T.h_arbWithAutopilot(_pick);
+    }
 }
 
 /// forge-config: default.invariant.fail-on-revert = true
@@ -53,6 +57,15 @@ contract VaultInvariantsTest is IntegrationBase {
     uint256 public okWithdrawals;
     uint256 public okPokes;
     uint256 public okSwaps;
+    uint256 public okAutopilot;
+    /// @notice Autopilot swaps made while the first strategy was due by its own rules
+    uint256 public dueAttempts;
+    /// @notice Autopilot swaps made before anything else touched the pool, and how many of them re-centred
+    uint256 public cleanAttempts;
+    uint256 public cleanRecentred;
+    /// @notice Set by every other action: after it the strategies may be out of range or unfunded, and autopilot
+    ///         rightly skips them, so only the first, clean attempt of a run is held to account
+    bool internal dirty;
     address[] internal actors;
     uint256[] internal ids;
 
@@ -74,6 +87,7 @@ contract VaultInvariantsTest is IntegrationBase {
     //////////////////////////////////////////////////////////////*/
 
     function h_deposit(uint256 _actor, uint256 _strategy, uint256 _eth, uint256 _usdc) external {
+        dirty = true;
         address _who = actors[_actor % actors.length];
         uint256 _id = ids[_strategy % ids.length];
         _eth = bound(_eth, 1e12, 50 ether);
@@ -90,6 +104,7 @@ contract VaultInvariantsTest is IntegrationBase {
     }
 
     function h_withdraw(uint256 _actor, uint256 _strategy, uint256 _fraction) external {
+        dirty = true;
         address _who = actors[_actor % actors.length];
         uint256 _id = ids[_strategy % ids.length];
         IPoolsmithVault.Account memory _account = vault.getAccount(_id, _who);
@@ -104,6 +119,7 @@ contract VaultInvariantsTest is IntegrationBase {
     }
 
     function h_swap(bool _zeroForOne, uint256 _amount) external {
+        dirty = true;
         _amount = _zeroForOne ? bound(_amount, 1e12, 20 ether) : bound(_amount, 1e4, 60_000e6);
         try this.swapExternal(_zeroForOne, _amount) {
             okSwaps++;
@@ -116,6 +132,7 @@ contract VaultInvariantsTest is IntegrationBase {
     }
 
     function h_moveOracle(int256 _bps) external {
+        dirty = true;
         _bps = bound(_bps, -1500, 1500);
         uint256 _price = uint256(ethUsd.answer());
         _price = uint256(int256(_price) + int256(_price) * _bps / 10_000);
@@ -132,6 +149,7 @@ contract VaultInvariantsTest is IntegrationBase {
     }
 
     function h_poke(uint256 _strategy) external {
+        dirty = true;
         uint256 _id = ids[_strategy % ids.length];
         _advance(1 hours);
         try this.arbExternal() {} catch {}
@@ -142,10 +160,75 @@ contract VaultInvariantsTest is IntegrationBase {
         } catch {}
     }
 
+    /// @notice Sets up a due strategy on purpose and then lands the pool on the oracle with a swap that offers the
+    ///         strategies to the pool, with one, two or reversed ids. Trading first earns fees on both sides, so a
+    ///         keeper budget exists in either reward currency; the oracle then runs 10% away and two hours pass.
+    ///         Whatever autopilot does, the swap must still succeed and the books must balance. `afterInvariant` insists
+    ///         that the first such swap of a run, on a state nothing else has disturbed, re-centred its strategy, so
+    ///         the run cannot pass without the autopilot having worked
+    function h_arbWithAutopilot(uint256 _pick) external {
+        try this.swapExternal(true, 2 ether) {} catch {}
+        vm.roll(block.number + 1);
+        try this.swapExternal(false, 6000e6) {} catch {}
+        vm.roll(block.number + 1);
+
+        uint256 _price = uint256(ethUsd.answer());
+        _price = _pick % 2 == 0 ? _price * 110 / 100 : _price * 90 / 100;
+        if (_price < 500e8 || _price > 20_000e8) _price = 3000e8;
+        _advance(2 hours);
+        _setEthPrice(_price);
+        vm.roll(block.number + 1);
+
+        (uint256 _priceX96,) = vault.oraclePrice();
+        uint160 _target = _sqrtFromPrice(_priceX96);
+        (uint160 _current,,,) = IPoolManager(address(manager)).getSlot0(poolId);
+        if (_target == _current) return;
+        bytes memory _data = _pick % 3 == 0
+            ? abi.encodePacked(ids[0])
+            : _pick % 3 == 1 ? abi.encodePacked(ids[0], ids[1]) : abi.encodePacked(ids[1], ids[0]);
+        bool _due = vault.isDue(ids[0]);
+        bool _clean = !dirty;
+        dirty = true;
+        uint256 _before = vault.getStrategy(ids[0]).lastRebalance + vault.getStrategy(ids[1]).lastRebalance;
+        uint256 _snap = vm.snapshotState();
+        try this.autopilotArbExternal(_target < _current, _target, _data) {
+            okSwaps++;
+            uint256 _after = vault.getStrategy(ids[0]).lastRebalance + vault.getStrategy(ids[1]).lastRebalance;
+            if (_after != _before) okAutopilot++;
+            if (_due) dueAttempts++;
+            if (_clean && _due) {
+                cleanAttempts++;
+                if (_after != _before) cleanRecentred++;
+            }
+        } catch {
+            // A swap may fail for its own reasons (the trader's funds, the price limit). Autopilot must not be one:
+            // the same swap without ids has to fail too.
+            vm.revertToState(_snap);
+            try this.autopilotArbExternal(_target < _current, _target, "") {
+                revert("autopilot reverted a swap that works without it");
+            } catch {}
+        }
+        vm.roll(block.number + 1);
+    }
+
+    function autopilotArbExternal(bool _zeroForOne, uint160 _target, bytes memory _data) external {
+        _swapExact(_zeroForOne, -int256(_zeroForOne ? uint256(1_000 ether) : 3_000_000e6), _target, _data, 6_000_000);
+    }
+
     function h_claim(uint256 _smith) external {
+        dirty = true;
         address _who = _smith % 2 == 0 ? smith : carol;
         vm.prank(_who);
         vault.claimRoyalties(_who);
+    }
+
+    /// @notice The handler's autopilot action, run first on a clean state, does re-centre: the check in
+    ///         `afterInvariant` is not vacuous
+    function test_handlerAutopilotAction_recentresOnACleanState() public {
+        this.h_arbWithAutopilot(0);
+        assertEq(cleanAttempts, 1, "the attempt was clean and due");
+        assertEq(cleanRecentred, 1, "and it re-centred");
+        this.afterInvariant();
     }
 
     /// @notice Reports how much of each action actually happened in the run
@@ -154,6 +237,13 @@ contract VaultInvariantsTest is IntegrationBase {
         console.log("withdrawals", okWithdrawals);
         console.log("swaps", okSwaps);
         console.log("pokes", okPokes);
+        console.log("swaps that re-centred a strategy", okAutopilot);
+        console.log("autopilot swaps with a strategy due", dueAttempts);
+        console.log("clean autopilot swaps / re-centred", cleanAttempts, cleanRecentred);
+        // Guards against a regression: whenever a run's first autopilot swap lands on a state nothing else has
+        // disturbed, it must have re-centred the strategy it was offered. A run that never reaches that state passes
+        // this check trivially; test_handlerAutopilotAction_recentresOnACleanState covers the action directly.
+        assertEq(cleanRecentred, cleanAttempts, "a clean, due strategy offered to the pool was not re-centred");
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -163,6 +253,13 @@ contract VaultInvariantsTest is IntegrationBase {
     /// @notice Claims held always equal the sum of idle balances, keeper budgets and royalties
     function invariant_claimsMatchBooks() public view {
         _assertClaimsMatchBooks();
+    }
+
+    /// @notice The reward claims pass through the hook within a swap and never rest there
+    function invariant_hookHoldsNoClaims() public view {
+        assertEq(manager.balanceOf(address(hook), 0), 0, "hook ETH claims");
+        assertEq(manager.balanceOf(address(hook), uint256(uint160(address(usdc)))), 0, "hook USDC claims");
+        assertEq(address(hook).balance, 0, "hook ETH");
     }
 
     /// @notice The vault never holds loose tokens between transactions

@@ -232,6 +232,8 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
         if (_limit == 0) _limit = _zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1;
         (uint160 _sqrtPriceX96,,,) = _POOL_MANAGER.getSlot0(_key.toId());
         if (_zeroForOne ? _sqrtPriceX96 <= _limit : _sqrtPriceX96 >= _limit) return 0;
+        // Empty hookData on purpose: a zap never offers strategies to the pool's autopilot, so what it pays stays
+        // predictable and nothing is re-centred in the middle of a deposit or withdrawal.
         BalanceDelta _delta = _POOL_MANAGER.swap(
             _key,
             SwapParams({zeroForOne: _zeroForOne, amountSpecified: -_amountIn.toInt256(), sqrtPriceLimitX96: _limit}),

@@ -165,6 +165,39 @@ contract AlignPoolTest is IntegrationBase {
         assertEq(usdc.allowance(broadcaster, address(aligner)), type(uint256).max, "allowance unchanged");
     }
 
+    function test_align_oneTransactionFixesThePriceAndRecentresDueStrategies() public {
+        uint256 _id = 1;
+        // Earn some fees so the keeper budget has something to pay with, then let the oracle run away from the pool.
+        for (uint256 _i; _i < 10; _i++) {
+            vm.roll(block.number + 1);
+            _swap(true, 3 ether, 0);
+            vm.roll(block.number + 1);
+            _arbToOracle();
+        }
+        _advance(2 hours);
+        _setEthPrice(3300e8);
+        vm.roll(block.number + 1);
+        assertEq(script.dueStrategies(IPoolsmithVault(address(vault))).length, 1, "the script sees it due");
+
+        int24 _lowerBefore = vault.getStrategy(_id).baseLower;
+        assertTrue(_alignAs(broadcaster, 1_000_000e6));
+
+        (uint256 _after,) = _gap();
+        assertLt(_after, LANDING_E6, "price fixed");
+        assertGt(vault.getStrategy(_id).baseLower, _lowerBefore, "and the strategy re-centred in the same swap");
+        assertEq(vault.getStrategy(_id).lastRebalance, block.timestamp);
+        assertEq(script.dueStrategies(IPoolsmithVault(address(vault))).length, 0, "nothing left due");
+        assertEq(address(aligner).balance, 0, "aligner holds no ETH");
+        assertEq(manager.balanceOf(address(hook), 0), 0, "the hook keeps no claims");
+        _assertClaimsMatchBooks();
+    }
+
+    function test_aligner_moreThanTwoStrategies_reverts() public {
+        uint256[] memory _ids = new uint256[](3);
+        vm.expectRevert(PoolAligner.PoolAligner_TooManyStrategies.selector);
+        aligner.alignAndRebalance(key, true, 1, 0, _ids);
+    }
+
     function test_aligner_unlockCallbackRefusesAnyoneButThePoolManager() public {
         vm.expectRevert(PoolAligner.PoolAligner_NotPoolManager.selector);
         aligner.unlockCallback("");

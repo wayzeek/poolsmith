@@ -163,6 +163,30 @@ abstract contract IntegrationBase is Test {
         );
     }
 
+    /// @notice A swap by the trader of any of the four kinds, carrying hookData and optionally a gas limit
+    /// @param _amountSpecified Negative for exact input, positive for exact output
+    /// @param _limit Price limit, 0 for none
+    /// @param _gas Gas for the router call, 0 to leave it unset
+    function _swapExact(bool _zeroForOne, int256 _amountSpecified, uint160 _limit, bytes memory _hookData, uint256 _gas)
+        internal
+        returns (BalanceDelta _delta)
+    {
+        if (_limit == 0) _limit = _zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1;
+        // Fund the trader generously: the router refunds unused ETH and an unused allowance costs nothing.
+        vm.deal(trader, trader.balance + 100 ether);
+        usdc.mint(trader, 1_000_000e6);
+        vm.startPrank(trader);
+        usdc.approve(address(swapRouter), type(uint256).max);
+        SwapParams memory _params =
+            SwapParams({zeroForOne: _zeroForOne, amountSpecified: _amountSpecified, sqrtPriceLimitX96: _limit});
+        PoolSwapTest.TestSettings memory _settings =
+            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false});
+        uint256 _msgValue = _zeroForOne ? 50 ether : 0;
+        if (_gas == 0) _delta = swapRouter.swap{value: _msgValue}(key, _params, _settings, _hookData);
+        else _delta = swapRouter.swap{value: _msgValue, gas: _gas}(key, _params, _settings, _hookData);
+        vm.stopPrank();
+    }
+
     /// @notice Arbitrage the pool to the oracle price (a stand-in for outside arbitrageurs)
     function _arbToOracle() internal {
         (uint256 _priceX96,) = vault.oraclePrice();
@@ -190,10 +214,8 @@ abstract contract IntegrationBase is Test {
                                 CHECKS
     //////////////////////////////////////////////////////////////*/
 
-    /// @notice The vault's ERC-6909 claims equal the sum of every ledger it keeps, per currency
-    function _assertClaimsMatchBooks() internal view {
-        uint256 _books0;
-        uint256 _books1;
+    /// @notice What the vault's ledgers add up to, per currency
+    function _books() internal view returns (uint256 _books0, uint256 _books1) {
         for (uint256 _id = 1; _id <= vault.strategyCount(); _id++) {
             IPoolsmithVault.Strategy memory _s = vault.getStrategy(_id);
             _books0 += _s.idle0 + _s.budget0;
@@ -204,10 +226,30 @@ abstract contract IntegrationBase is Test {
             _books0 += _r0;
             _books1 += _r1;
         }
+    }
+
+    /// @notice The vault's ERC-6909 claims equal the sum of every ledger it keeps, per currency. Exact on purpose in
+    ///         every test where nobody donates to the vault; the one adversarial test that does uses
+    ///         `_assertClaimsCoverBooks` instead
+    function _assertClaimsMatchBooks() internal view {
+        (uint256 _books0, uint256 _books1) = _books();
         assertEq(manager.balanceOf(address(vault), Currency.wrap(address(0)).toId()), _books0, "ETH claims vs books");
         assertEq(
             manager.balanceOf(address(vault), Currency.wrap(address(usdc)).toId()), _books1, "USDC claims vs books"
         );
+    }
+
+    /// @notice The claims cover the ledgers, and may exceed them. Anyone can `settleFor` the vault, which leaves it
+    ///         claims no ledger owns; that surplus is harmless (nobody can withdraw it), a shortfall never is
+    /// @return _surplus0 ETH claims above the books
+    /// @return _surplus1 USDC claims above the books
+    function _assertClaimsCoverBooks() internal view returns (uint256 _surplus0, uint256 _surplus1) {
+        (uint256 _books0, uint256 _books1) = _books();
+        uint256 _claims0 = manager.balanceOf(address(vault), Currency.wrap(address(0)).toId());
+        uint256 _claims1 = manager.balanceOf(address(vault), Currency.wrap(address(usdc)).toId());
+        assertGe(_claims0, _books0, "ETH claims cover the books");
+        assertGe(_claims1, _books1, "USDC claims cover the books");
+        (_surplus0, _surplus1) = (_claims0 - _books0, _claims1 - _books1);
     }
 
     /// @notice Value in USDC raw units at the oracle price

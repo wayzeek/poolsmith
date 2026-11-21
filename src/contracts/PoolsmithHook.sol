@@ -8,6 +8,7 @@ import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -18,11 +19,15 @@ import {RelativeMove} from "../vendor/uniswap-volatile/libraries/RelativeMoveLib
 import {VolatileFeeCalculation} from "../vendor/uniswap-volatile/libraries/VolatileFeeCalculation.sol";
 
 import {IPoolsmithHook} from "../interfaces/IPoolsmithHook.sol";
+import {IPoolsmithVault} from "../interfaces/IPoolsmithVault.sol";
+import {AutopilotLib} from "../libraries/AutopilotLib.sol";
 
 /// @title PoolsmithHook
 /// @notice Hook of Poolsmith's single ETH/USDC dynamic-fee pool. Only the vault can initialise the pool and add or
 ///         remove liquidity, donations always revert, and every swap is priced by Uniswap Labs' VolatilePair fee
-///         engine. Every setting is fixed at construction; there is no owner, no setter and no upgrade path.
+///         engine. A swap can also carry strategy ids in its hookData, and `afterSwap` then asks the vault to
+///         re-centre them and pays the swapper for the gas. Every setting is fixed at construction; there is no
+///         owner, no setter and no upgrade path.
 /// @dev The fee maths is vendored unmodified from Uniswap/v4-hooks-public (MIT). Upstream wraps it in an
 ///      upgradeable, role-gated multi-pool hook; the per-block state machine below (`_loadTopOfBlockState`,
 ///      `_getFee`) and the config checks in the constructor follow `VolatilePairHook` and
@@ -31,6 +36,15 @@ contract PoolsmithHook is IHooks, IPoolsmithHook {
     using LPFeeLibrary for uint24;
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
+    using SafeCast for uint256;
+
+    /// @inheritdoc IPoolsmithHook
+    /// @dev The sum of the vault's pre-loop reads, one capped rebalance, the settle reserve and the post reserve, all
+    ///      in AutopilotLib. A swap with less than this left cannot finish even one rebalance and takes the plain path
+    uint256 public constant AUTOPILOT_MIN_GAS = AutopilotLib.MIN_GAS;
+    /// @inheritdoc IPoolsmithHook
+    /// @dev The router's settlement budget: see AutopilotLib.POST_RESERVE for what it assumes
+    uint256 public constant AUTOPILOT_POST_RESERVE = AutopilotLib.POST_RESERVE;
 
     /// @inheritdoc IPoolsmithHook
     IPoolManager public immutable POOL_MANAGER;
@@ -112,12 +126,15 @@ contract PoolsmithHook is IHooks, IPoolsmithHook {
     }
 
     /// @notice The callbacks this hook registers
-    /// @return _permissions beforeInitialize, beforeAddLiquidity, beforeRemoveLiquidity, beforeSwap, beforeDonate
+    /// @return _permissions beforeInitialize, beforeAddLiquidity, beforeRemoveLiquidity, beforeSwap, afterSwap,
+    ///         afterSwapReturnDelta, beforeDonate
     function getHookPermissions() public pure returns (Hooks.Permissions memory _permissions) {
         _permissions.beforeInitialize = true;
         _permissions.beforeAddLiquidity = true;
         _permissions.beforeRemoveLiquidity = true;
         _permissions.beforeSwap = true;
+        _permissions.afterSwap = true;
+        _permissions.afterSwapReturnDelta = true;
         _permissions.beforeDonate = true;
     }
 
@@ -278,12 +295,55 @@ contract PoolsmithHook is IHooks, IPoolsmithHook {
     }
 
     /// @inheritdoc IHooks
-    function afterSwap(address, PoolKey calldata, SwapParams calldata, BalanceDelta, bytes calldata)
-        external
-        pure
-        returns (bytes4, int128)
-    {
-        revert PoolsmithHook_NotImplemented();
+    /// @dev Autopilot. hookData of 32 to MAX_CANDIDATES x 32 bytes whole words is that many strategy ids packed back
+    ///      to back; anything else (including nothing) is an ordinary swap and costs one length check. With ids and enough gas left
+    ///      the vault is asked to re-centre the due ones and moves the reward to this hook as ERC-6909 claims, which
+    ///      are burned here and handed to the swapper by returning a negative unspecified delta (the swap's own
+    ///      output, or a smaller input for an exact-output swap). Every failure of the vault is caught: autopilot can
+    ///      only add to a swap, never revert it.
+    function afterSwap(
+        address _sender,
+        PoolKey calldata,
+        SwapParams calldata _params,
+        BalanceDelta _delta,
+        bytes calldata _hookData
+    ) external onlyPoolManager returns (bytes4, int128) {
+        uint256 _length = _hookData.length;
+        if (
+            _length == 0 || _length % 32 != 0 || _length > AutopilotLib.MAX_CANDIDATES * 32
+                || gasleft() < AUTOPILOT_MIN_GAS
+        ) {
+            return (IHooks.afterSwap.selector, 0);
+        }
+
+        uint256[] memory _ids = new uint256[](_length / 32);
+        for (uint256 _i; _i < _ids.length; _i++) {
+            _ids[_i] = uint256(bytes32(_hookData[_i * 32:_i * 32 + 32]));
+        }
+        // The unspecified currency is the output of an exact-input swap and the input of an exact-output one.
+        bool _rewardInCurrency0 = (_params.amountSpecified < 0) != _params.zeroForOne;
+        // The reward may not exceed that amount, so it never turns what the swapper pays into a receipt or back.
+        int128 _unspecified = _rewardInCurrency0 ? _delta.amount0() : _delta.amount1();
+        uint256 _maxReward = _unspecified < 0 ? uint256(uint128(-_unspecified)) : uint256(uint128(_unspecified));
+
+        uint256 _reward;
+        try IPoolsmithVault(VAULT).onSwap{gas: gasleft() - AUTOPILOT_POST_RESERVE}(
+            _sender, _ids, _rewardInCurrency0, _maxReward
+        ) returns (
+            uint256 _paid
+        ) {
+            _reward = _paid;
+        } catch {
+            emit AutopilotFailed(_sender);
+            return (IHooks.afterSwap.selector, 0);
+        }
+        if (_reward == 0) return (IHooks.afterSwap.selector, 0);
+
+        // The vault moved `_reward` claims here; turning them into a delta owed to the swapper nets this hook to zero.
+        Currency _currency = _rewardInCurrency0 ? Currency.wrap(address(0)) : Currency.wrap(USDC);
+        POOL_MANAGER.burn(address(this), _currency.toId(), _reward);
+        emit AutopilotSettled(_sender, _reward, _rewardInCurrency0);
+        return (IHooks.afterSwap.selector, -_reward.toInt128());
     }
 
     /// @inheritdoc IHooks

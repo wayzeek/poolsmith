@@ -14,6 +14,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 
 import {IPoolsmithVault} from "../src/interfaces/IPoolsmithVault.sol";
+import {AutopilotLib} from "../src/libraries/AutopilotLib.sol";
 import {PoolAligner} from "./PoolAligner.sol";
 
 /// @title AlignPool
@@ -110,8 +111,22 @@ contract AlignPool is Script {
         if (_maxIn == 0) revert AlignPool_NothingToSell();
         if (!_zeroForOne) IERC20(_usdc).approve(address(_aligner), _maxIn);
 
-        (uint256 _in, uint256 _out) =
-            _aligner.align{value: _zeroForOne ? _maxIn : 0}(_key, _zeroForOne, _maxIn, _target);
+        // Strategies that are due ride along in the same swap: once it has put the price back on the oracle the pool
+        // re-centres them and pays for the gas in the output. The explicit gas limit covers the autopilot, which an
+        // estimate on a pool with nothing due would not.
+        uint256[] memory _due = dueStrategies(_vault);
+        uint256 _in;
+        uint256 _out;
+        if (_due.length == 0) {
+            (_in, _out) = _aligner.align{value: _zeroForOne ? _maxIn : 0}(_key, _zeroForOne, _maxIn, _target);
+        } else {
+            console.log("Strategies offered to the pool's autopilot", _due.length);
+            (_in, _out) = _aligner.alignAndRebalance{
+                value: _zeroForOne ? _maxIn : 0, gas: AutopilotLib.gasFor(_due.length)
+            }(
+                _key, _zeroForOne, _maxIn, _target, _due
+            );
+        }
         _swapped = true;
         // The allowance is spent in part at most; none is left standing.
         if (!_zeroForOne) IERC20(_usdc).approve(address(_aligner), 0);
@@ -121,6 +136,23 @@ contract AlignPool is Script {
         console.log(_zeroForOne ? "Got USDC (6 decimals)" : "Got ETH (wei)", _out);
         _log("Pool price after ", _poolSqrt);
         console.log("Gap after (millionths)", _gapOf(_poolSqrt, _target));
+    }
+
+    /// @notice The first strategies the vault says are due (drift, cooldown and daily limit), at most as many as one
+    ///         swap can carry
+    /// @param _vault The vault
+    /// @return _ids Strategy ids, oldest first
+    function dueStrategies(IPoolsmithVault _vault) public view returns (uint256[] memory _ids) {
+        uint256 _count = _vault.strategyCount();
+        uint256[] memory _found = new uint256[](AutopilotLib.MAX_CANDIDATES);
+        uint256 _n;
+        for (uint256 _id = 1; _id <= _count && _n < AutopilotLib.MAX_CANDIDATES; _id++) {
+            if (_vault.isDue(_id)) _found[_n++] = _id;
+        }
+        _ids = new uint256[](_n);
+        for (uint256 _i; _i < _n; _i++) {
+            _ids[_i] = _found[_i];
+        }
     }
 
     /// @notice How far the pool is from the oracle, and which way the swap must go to close it
