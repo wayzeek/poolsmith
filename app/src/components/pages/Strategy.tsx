@@ -11,7 +11,7 @@ import { BandDiagram, BandPicture, DotChart } from "../DotChart";
 import { BadgeList } from "../Badges";
 import { ReplayWeeks } from "../ReplayWeeks";
 import { strategyBadges } from "@/lib/badges";
-import { BacktestTag, AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
+import { BacktestNote, AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel } from "../Shell";
 import { CUT_RULE, usd } from "@/lib/copy";
 import { cooldownText, fmtDay } from "@/lib/format";
@@ -99,7 +99,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
         <DotChart {...ex} name="Strategy" width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
-        <p className="note">Backtest over {week}, a $1,000 example.</p>
+        <p className="note">A $1,000 example.</p>
       </figure>
     );
   } else {
@@ -140,13 +140,14 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
             </header>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
             <div className="strip strip6">
-              <Stat label="Your money"><Signed value={change?.pct ?? null} />{isReplay ? <BacktestTag block weeks={replay?.weeks.length ?? 0} /> : null}</Stat>
-              <Stat label="vs just holding"><Signed value={shown?.pct ?? null} />{isReplay ? <BacktestTag block weeks={replay?.weeks.length ?? 0} /> : null}</Stat>
+              <Stat label="Your money"><Signed value={change?.pct ?? null} /></Stat>
+              <Stat label="vs just holding"><Signed value={shown?.pct ?? null} /></Stat>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
               <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
               <Stat label="Cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
             </div>
+            {isReplay ? <BacktestNote weeks={replay?.weeks.length ?? 0} span={week} single /> : null}
             <div style={{ marginTop: "var(--s4)" }}>{chart}</div>
             {replay ? <ReplayWeeks replay={replay} /> : null}
             {pos ? (

@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Hallmark, Portrait } from "../art";
+import { Portrait } from "../art";
+import { RowPiece, pieceSlot } from "../RowPiece";
 import { RankRows } from "../RankRows";
 import { Emblem } from "../Badges";
 import { smithBadges } from "@/lib/badges";
-import { BacktestTag, CreatorCell, Signed, StrategyName, Loading, LoadError, M, StateBlock } from "../ui";
+import { BacktestNote, CreatorCell, Signed, StrategyName, Loading, LoadError, M, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { weeksText } from "@/lib/meta";
 import { replayFor } from "@/lib/replay-match";
-import { shownChange, shownResult } from "@/lib/results";
+import { backtestSummary, shownChange, shownResult } from "@/lib/results";
 import { useReplay, useWorld } from "@/lib/hooks";
 import { creatorRows, rankStrategies } from "@/lib/stats";
 
@@ -34,6 +35,8 @@ export function Leaderboard() {
     return [...ranks, ...rest];
   }, [views, replay.data]);
   const creators = useMemo(() => (views ? creatorRows(views) : []), [views]);
+  const bt = backtestSummary(ranked.map((r) => ({ view: r.view, replay: replay.data ? replayFor(r.view.strategy.config, replay.data.data, replay.data.settings) : null })));
+  const slot = pieceSlot(ranked.map((r) => r.view));
   const colsCreators = (
     <colgroup>
       <col style={{ width: "30%" }} /><col style={{ width: "22%" }} /><col style={{ width: "20%" }} /><col style={{ width: "16%" }} /><col style={{ width: "12%" }} />
@@ -67,7 +70,7 @@ export function Leaderboard() {
               const res = shownResult(v, rp);
               return (
                 <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategy/${v.id}`)}>
-                  <td><div className="cellflex" style={{ gap: "var(--s1)" }}><Hallmark seed={v.hallmark} size={24} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
+                  <td><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>
                     {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{weeksText(weeksToGo)} to go</span>}
@@ -75,7 +78,7 @@ export function Leaderboard() {
                   <td className="r"><Signed value={shownChange(v, rp)?.pct ?? null} /></td>
                   <td className="r">
                     <Signed value={res?.pct ?? null} />
-                    {res?.source === "replay" ? <BacktestTag weeks={rp?.weeks.length ?? 0} /> : null}
+                    {!bt.all && res?.source === "replay" ? <span className="sub">backtest</span> : null}
                   </td>
                   <td className="r"><M>{`${v.strategy.config.royaltyE6 / 10_000}%`}</M></td>
                 </tr>
@@ -83,6 +86,7 @@ export function Leaderboard() {
             })}
           </tbody>
         </table>
+        {bt.any ? <BacktestNote some={!bt.all} weeks={bt.weeks} /> : null}
       </>
     );
   else

@@ -10,7 +10,6 @@ import { useRegistry } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
 import { Portrait, StageCanvas } from "./art";
 import { BadgeRow } from "./Badges";
-import { Tip } from "./Tip";
 import { strategyBadges } from "@/lib/badges";
 import { sgn } from "@/lib/copy";
 
@@ -337,14 +336,14 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
 }
 
 /**
- * Marks a figure that comes from a backtest rather than the strategy's own record, saying how long the backtest ran.
- * `block` sits it under a stat.
+ * One line under a table whose figures are backtests, saying once what that means instead of tagging every row.
  */
-export function BacktestTag({ weeks, block = false }: { weeks: number; block?: boolean }) {
-  const span = weeks > 0 ? `${weeks}-week` : "";
+export function BacktestNote({ weeks, span, single = false, some = false }: { weeks: number; span?: string | null; /** About one strategy rather than a table of them. */ single?: boolean; /** Only the rows marked backtest are; the rest are live records. */ some?: boolean }) {
   return (
-    <Tip focusable={block} text={`What these exact rules would have done over the past ${weeks > 0 ? `${weeks} weeks` : "weeks"} of real ETH prices and trades. The strategy is too new to have a record of its own yet.`}>
-      <span className={block ? "sub" : "inl"}>{span ? `${span} backtest` : "backtest"}</span>
-    </Tip>
+    <p className="note tablenote">
+      {some ? "Rows marked backtest show" : "Your money and vs just holding are"} a {weeks > 0 && !some ? `${weeks}-week ` : ""}backtest{span ? ` over ${span}` : ""}: what {single ? "these rules" : "each strategy's rules"} would have done on real ETH prices and trades, until {single ? "the strategy" : "it"} has a week of its own record.{" "}
+      <Link className="link" href="/how#result">How the backtest works</Link>
+    </p>
   );
 }
+

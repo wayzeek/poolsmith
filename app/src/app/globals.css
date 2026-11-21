@@ -262,10 +262,17 @@ td.r,th.r{text-align:right}
 .tokin.one .tr{gap:var(--s2)}
 .tokin .bal{flex:none;white-space:nowrap}
 .tokpick{position:relative;flex:none;display:inline-flex;align-items:center}
-.tokpick .tok{position:absolute;left:0;pointer-events:none}
-.tokpick .caret{position:absolute;right:0;pointer-events:none;color:var(--muted)}
-.tokpick select{appearance:none;-webkit-appearance:none;border:0;border-radius:0;background:transparent;color:var(--ink);font:inherit;font-size:17px;line-height:26px;padding:2px 18px 2px 28px;cursor:pointer}
-.tokpick select:hover{color:var(--ink)}
+.tokbtn{display:inline-flex;align-items:center;gap:var(--s1);border:0;background:transparent;color:var(--ink);font:inherit;font-size:17px;line-height:26px;padding:2px 0;cursor:pointer}
+.tokbtn .caret{color:var(--muted);margin-left:2px}
+.tokbtn:hover .caret,.tokbtn[aria-expanded=true] .caret{color:var(--ink)}
+.tokbtn:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+.tokbtn:disabled{cursor:default}
+.tokbtn:disabled .caret{visibility:hidden}
+.toklist{position:absolute;right:calc(-1 * var(--s2) - 1px);top:calc(100% + var(--s2));z-index:40;min-width:200px;margin:0;padding:4px 0;list-style:none;background:var(--paper);border:1px solid var(--ink);outline:0}
+.toklist li{display:flex;align-items:center;gap:var(--s1);padding:8px var(--s2);font-size:15px;line-height:22px;cursor:pointer}
+.toklist li.on{background:var(--wash)}
+.toklist li[aria-selected=true]{font-weight:500}
+.toklist .nm{margin-left:auto;color:var(--muted);font-size:13px;font-weight:400}
 .tokpair{display:inline-flex;align-items:center;gap:var(--s1)}
 .plus{text-align:center;color:var(--muted);line-height:24px}
 .sumrows{margin:var(--s3) 0}
@@ -564,12 +571,10 @@ td .cellflex>div{white-space:nowrap}
 .stagebtn:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
 
 /* ---- My positions: the pieces you hold, standing on one rack ---- */
-.armoury{margin-top:var(--s4)}
-.armoury ul{list-style:none;margin:0;padding:0 var(--s2);display:flex;gap:var(--s4);align-items:flex-end;flex-wrap:wrap;border-bottom:3px solid var(--ink)}
-.armoury li{display:flex;flex-direction:column;align-items:center;gap:var(--s1);padding-bottom:var(--s1);max-width:160px;text-align:center}
-.armoury .armpiece{display:block;line-height:0;transition:transform .15s}
-.armoury .armpiece:hover,.armoury .armpiece:focus-visible{transform:translateY(-4px)}
-@media (prefers-reduced-motion:reduce){.armoury .armpiece{transition:none}}
+table.dense th.r,table.dense td.r{padding-left:var(--s2)}
+.tablenote{margin-top:var(--s2);max-width:72ch}
+.rowpiece{flex:none;display:flex;align-items:center;line-height:0}
+.rowpiece canvas.px{width:calc(var(--w)*1.5px)!important;height:calc(var(--h)*1.5px)!important}
 .shead > .piecetip{margin-left:auto;align-self:center;line-height:0}
 .shead > .piecetip .tiptext{left:auto;right:0}
 

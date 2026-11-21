@@ -48,3 +48,12 @@ export function shownChange(view: StrategyView, replay: ReplaySummary | null): {
   if (sourceOf(view, replay) === "replay") return { pct: (replay as ReplaySummary).changePct, source: "replay" };
   return view.changePct !== null ? { pct: view.changePct, source: "live" } : null;
 }
+
+/**
+ * How a table's rows source their figures: whether any or all are backtests, and how many weeks the backtest ran. A table
+ * says it once under itself, and marks single rows only when backtests and live records sit side by side.
+ */
+export function backtestSummary(rows: { view: StrategyView; replay: ReplaySummary | null }[]): { any: boolean; all: boolean; weeks: number } {
+  const backtests = rows.filter((r) => shownResult(r.view, r.replay)?.source === "replay");
+  return { any: backtests.length > 0, all: backtests.length > 0 && backtests.length === rows.length, weeks: Math.max(0, ...backtests.map((b) => b.replay?.weeks.length ?? 0)) };
+}

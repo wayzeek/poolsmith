@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Hallmark, StageCanvas } from "../art";
+import { StageCanvas } from "../art";
+import { RowPiece, pieceSlot } from "../RowPiece";
 import { Spark } from "../DotChart";
-import { BacktestTag, CreatorCell, Loading, LoadError, M, Signed, StateBlock, StrategyName } from "../ui";
+import { BacktestNote, CreatorCell, Loading, LoadError, M, Signed, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel, useStale } from "../Shell";
 import { usd } from "@/lib/copy";
-import { exampleSeries, shownChange, shownResult, sparkDomain } from "@/lib/results";
+import { backtestSummary, exampleSeries, shownChange, shownResult, sparkDomain } from "@/lib/results";
 import { replayFor } from "@/lib/replay-match";
 import { useReplay, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
@@ -96,7 +97,8 @@ export function Home() {
 
   const rp = replay.data;
   const week = rp ? replayWeekLabel(rp.data.times) : null;
-  const matched = rows.filter((r) => r.rp);
+  const bt = backtestSummary(rows.map((r) => ({ view: r.v, replay: r.rp })));
+  const slot = pieceSlot(rows.map((r) => r.v));
 
   let body;
   if (world.isLoading || (!world.data && !world.isError)) body = <Loading what="strategies" />;
@@ -116,7 +118,7 @@ export function Home() {
   else
     body = (
       <>
-        <table style={{ marginTop: "var(--s3)" }}>
+        <table className="dense" style={{ marginTop: "var(--s3)" }}>
           <thead>
             <tr>
               {head("name", "Strategy")}
@@ -145,7 +147,7 @@ export function Home() {
                   onClick={(e) => !(e.target as HTMLElement).closest("a,button") && router.push(`/strategy/${v.id}`)}>
                   <td>
                     <div className="cellflex" style={{ gap: "var(--s1)" }}>
-                      <Hallmark seed={v.hallmark} size={24} />
+                      <RowPiece view={v} slot={slot} />
                       <div>
                         <StrategyName view={v} link copyLine badges />
                       </div>
@@ -159,7 +161,7 @@ export function Home() {
                   <td className="r"><Signed value={shownChange(v, r)?.pct ?? null} /></td>
                   <td className="r">
                     <Signed value={res?.pct ?? null} />
-                    {res?.source === "replay" ? <BacktestTag weeks={r?.weeks.length ?? 0} /> : null}
+                    {!bt.all && res?.source === "replay" ? <span className="sub">backtest</span> : null}
                   </td>
                   <td className="r"><M>{`${c.royaltyE6 / 10_000}%`}</M></td>
                 </tr>
@@ -167,12 +169,7 @@ export function Home() {
             })}
           </tbody>
         </table>
-        {week && matched.length > 0 ? (
-          <p className="note" style={{ marginTop: "var(--s2)" }}>
-            Backtest over {week}.{" "}
-            <Link className="link" href="/how#result">How the backtest works</Link>
-          </p>
-        ) : null}
+        {bt.any ? <BacktestNote some={!bt.all} weeks={bt.weeks} span={week} /> : null}
       </>
     );
 

@@ -14,7 +14,7 @@ import { withdrawPreview } from "@/lib/position";
 import { minusBps, slippageBps } from "@/lib/slippage";
 import { useTx } from "@/lib/tx-provider";
 import type { StrategyView } from "@/lib/stats";
-import { PriceProtection, PushedNote, usePrimary } from "./panel-parts";
+import { PriceProtection, usePrimary } from "./panel-parts";
 import { SingleDeposit } from "./ZapDeposit";
 
 export function ActionPanel({ view, initialTab }: { view: StrategyView; initialTab: "deposit" | "withdraw" }) {
@@ -94,7 +94,6 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
   const busy = pendingKind !== null;
   const prev = est && min0 !== null && min1 !== null ? withdrawPreview(est, min0, min1) : null;
   const behind = p.have <= p.hold;
-  const pushed = m.poolLooksPushed;
 
   const withdraw = () =>
     deployment &&
@@ -137,11 +136,10 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
           <div className="sumrow"><span>Creator&apos;s cut</span><span><M>{usd(prev.cut, 2)}</M></span></div>
         </div>
       ) : null}
-      <PushedNote gap={pushed ? m.poolGap : null} />
       {wrongChain ? (
         switchBtn
       ) : (
-        <button className="btn primary block" disabled={busy || pushed || !prev} onClick={() => void withdraw()}>
+        <button className="btn primary block" disabled={busy || !prev} onClick={() => void withdraw()}>
           {busy ? "Confirming…" : `Withdraw ${wd}%`}
         </button>
       )}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Armoury } from "../Armoury";
+import { RowPiece, pieceSlot } from "../RowPiece";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatEther, formatUnits } from "viem";
@@ -10,10 +10,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useDisconnect } from "wagmi";
 import { useWallet } from "@/lib/wallet";
 import { vaultAbi } from "@poolsmith/abi";
-import { gearOf, Hallmark, Portrait } from "../art";
+import { gearOf, Portrait } from "../art";
 import { BadgeShelf } from "../Badges";
 import { badgeSources, smithBadges } from "@/lib/badges";
-import { BacktestTag, Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
+import { BacktestNote, Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { useBalances, useDeployment, useMarket, usePositions, useRegistry, useReplay, useWorld } from "@/lib/hooks";
@@ -21,7 +21,7 @@ import { explorerOf } from "@/lib/chains";
 import { num } from "@/lib/copy";
 import { ETH_ICON, USDC_ICON } from "../ui";
 import { replayFor } from "@/lib/replay-match";
-import { shownChange, shownResult } from "@/lib/results";
+import { backtestSummary, shownChange, shownResult } from "@/lib/results";
 import { creatorRows, MIN_RECORD_WEEKS, RANKS, type CreatorRank } from "@/lib/stats";
 import { Tip } from "../Tip";
 import { useTx } from "@/lib/tx-provider";
@@ -66,6 +66,8 @@ export function SmithPage() {
   if (world.isError) return <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>;
   if (!world.data) return <main id="main"><div className="wrap"><Loading what="creator" /></div></main>;
   const row = creatorRows(world.data.views).find((c) => c.address.toLowerCase() === addr.toLowerCase());
+  const slot = pieceSlot(row?.strategies ?? []);
+  const bt = backtestSummary((row?.strategies ?? []).map((v) => ({ view: v, replay: replay.data ? replayFor(v.strategy.config, replay.data.data, replay.data.settings) : null })));
   if (!row && !own) return <NotFound />;
 
   const readyUsd = ready.data && market.data ? usdOf(Number(ready.data.r0) * market.data.price + Number(ready.data.r1)) : 0;
@@ -149,7 +151,6 @@ export function SmithPage() {
             </p>
           ) : (
           <>
-          <Armoury views={row.strategies} label={own ? "The pieces you forged" : "The pieces they forged"} />
           <table style={{ marginTop: "var(--s3)" }}>
             <thead>
               <tr><th>Strategy</th><th className="r">Your money</th><th className="r">vs just holding</th><th className="r">Record</th><th className="r"></th></tr>
@@ -163,7 +164,7 @@ export function SmithPage() {
                   <tr key={v.id}>
                     <td>
                       <div className="cellflex" style={{ gap: "var(--s1)" }}>
-                        <Hallmark seed={v.hallmark} size={24} />
+                        <RowPiece view={v} slot={slot} />
                         <div>
                           <StrategyName view={v} link copyLine />
                           {closed ? <span className="sub">Closed</span> : null}
@@ -173,7 +174,7 @@ export function SmithPage() {
                     <td className="r"><Signed value={shownChange(v, rp)?.pct ?? null} /></td>
                     <td className="r">
                       <Signed value={res?.pct ?? null} />
-                      {res?.source === "replay" ? <BacktestTag weeks={rp?.weeks.length ?? 0} /> : null}
+                      {!bt.all && res?.source === "replay" ? <span className="sub">backtest</span> : null}
                     </td>
                     <td className="r"><M>{`${v.weeks} of ${MIN_RECORD_WEEKS} weeks`}</M></td>
                     <td className="r">
@@ -189,6 +190,7 @@ export function SmithPage() {
               })}
             </tbody>
           </table>
+          {bt.any ? <BacktestNote some={!bt.all} weeks={bt.weeks} /> : null}
           </>
           )}
         </section>

@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useConnect } from "wagmi";
 import { useWallet } from "@/lib/wallet";
-import { Hallmark } from "../art";
-import { Armoury } from "../Armoury";
+import { RowPiece, pieceSlot } from "../RowPiece";
 import { CreatorCell, Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { useDeployment, usePositions, useWorld } from "@/lib/hooks";
@@ -36,6 +35,7 @@ export function Positions() {
   else if (!world.data || positions.isLoading || !positions.data) body = <Loading what="your deposits" />;
   else {
     const mine = world.data.views.filter((v) => positions.data.has(v.id));
+    const slot = pieceSlot(mine);
     if (mine.length === 0)
       body = (
         <StateBlock
@@ -62,7 +62,6 @@ export function Positions() {
             <Stat label="Your money"><Signed value={known && put > 0 ? (kept / put - 1) * 100 : null} /></Stat>
             <Stat label="vs just holding"><Signed value={hold > 0 ? (kept / hold - 1) * 100 : null} /></Stat>
           </div>
-          <Armoury views={mine} label="The pieces you hold" />
           <table style={{ marginTop: "var(--s4)" }}>
             <thead>
               <tr>
@@ -80,7 +79,7 @@ export function Positions() {
                 const p = positions.data.get(v.id)!;
                 return (
                   <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategy/${v.id}`)}>
-                    <td><div className="cellflex" style={{ gap: "var(--s1)" }}><Hallmark seed={v.hallmark} size={24} /><div><StrategyName view={v} link copyLine /></div></div></td>
+                    <td><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine /></div></div></td>
                     <td><CreatorCell address={v.smith} /></td>
                     <td className="r"><M>{p.putInKnown ? usd(p.putIn) : "—"}</M></td>
                     <td className="r"><M>{usd(p.have)}</M></td>
