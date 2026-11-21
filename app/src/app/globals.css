@@ -385,7 +385,9 @@ a.nm,.nm{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;
 .plain .exact{display:inline-flex;align-items:baseline;gap:4px;font-size:13px;color:var(--muted)}
 .plain .exact input{width:64px;border:0;border-bottom:1px solid var(--line-strong);background:transparent;text-align:right;font-family:var(--font-mono),ui-monospace,monospace;font-size:13px;padding:0 2px}
 .plain .exact input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.plain .help{font-size:13px;line-height:18px;color:var(--muted);margin-top:4px}
+.plain .help,.bandhelp{font-size:13px;line-height:18px;color:var(--muted);margin-top:4px}
+.bandhelp{margin-top:var(--s1);max-width:62ch}
+.rulename{border-bottom:1px dotted var(--line-strong);cursor:help}
 details.adv{margin:var(--s3) 0 var(--s4)}
 details.adv summary{cursor:pointer;color:var(--muted);font-size:15px;list-style:none}
 details.adv summary::-webkit-details-marker{display:none}

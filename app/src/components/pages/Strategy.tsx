@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
 import { ActionPanel } from "./ActionPanel";
 import { Hallmark, PieceSprite, Portrait } from "../art";
@@ -16,6 +16,7 @@ import { replayWeekLabel } from "../Shell";
 import { CUT_RULE, usd } from "@/lib/copy";
 import { cooldownText, fmtDay } from "@/lib/format";
 import { straightSeries } from "@/lib/dots";
+import { EXPLAIN } from "@/lib/explain";
 import { agoText, bandPct, kindOf, triggerPct, whyBand } from "@/lib/meta";
 import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
@@ -164,11 +165,11 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
               <h2>Rules</h2>
               {replayAll.data ? <BandPicture prices={replayAll.data.data.oracle.map((v) => v / 1e8)} today={price} halfWidth={c.halfWidth} width={lw} /> : <BandDiagram w={w} t={t} price={price} width={lw} halfWidth={c.halfWidth} />}
               <div className="rows" style={{ marginTop: "var(--s2)" }}>
-                <Row k="Band"><M>{`${usd(band.low)} to ${usd(band.high)}`}</M> <span className="note">{bandLabel(c.halfWidth)}</span></Row>
-                <Row k="Move back at">{`${fmtPct(t)}% off centre`}</Row>
-                <Row k="Wait">{cooldownText(c.cooldown)}</Row>
-                <Row k="Moves per day">{`${c.maxRebalancesPerDay} at most`}</Row>
-                <Row k="Safety share">{`${fmtPct(c.floorShareE6 / 10_000)}% across all prices`}</Row>
+                <Row k={<RuleName text={EXPLAIN.band()}>Band</RuleName>}><M>{`${usd(band.low)} to ${usd(band.high)}`}</M> <span className="note">{bandLabel(c.halfWidth)}</span></Row>
+                <Row k={<RuleName text={EXPLAIN.trigger(t)}>Move back at</RuleName>}>{`${fmtPct(t)}% off centre`}</Row>
+                <Row k={<RuleName text={EXPLAIN.wait(c.cooldown / 60)}>Wait</RuleName>}>{cooldownText(c.cooldown)}</Row>
+                <Row k={<RuleName text={EXPLAIN.moves(c.maxRebalancesPerDay)}>Moves per day</RuleName>}>{`${c.maxRebalancesPerDay} at most`}</Row>
+                <Row k={<RuleName text={EXPLAIN.safety(c.floorShareE6 / 10_000)}>Safety share</RuleName>}>{`${fmtPct(c.floorShareE6 / 10_000)}% across all prices`}</Row>
               </div>
               <Fold summary="Why these rules">
                 {`The band is where money earns fees, set by ${whyBand(replay?.name)}. Moving back re-centres it on the price. The spread keeps the pool working when ETH leaves the band. Rules are fixed for good: a fix would be a new strategy you choose to move to.`}
@@ -177,8 +178,8 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
             <section className="sec">
               <h2>Costs</h2>
               <div className="rows" style={{ marginTop: "var(--s3)" }}>
-                <Row k="Creator's cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}% of gains`}</M></Row>
-                <Row k="Gas share"><M>{`${fmtPct(c.keeperShareE6 / 10_000)}% of fees`}</M></Row>
+                <Row k={<RuleName text={EXPLAIN.cut(c.royaltyE6 / 10_000, false)}>Creator&apos;s cut</RuleName>}><M>{`${fmtPct(c.royaltyE6 / 10_000)}% of gains`}</M></Row>
+                <Row k={<RuleName text={EXPLAIN.gas(c.keeperShareE6 / 10_000)}>Gas share</RuleName>}><M>{`${fmtPct(c.keeperShareE6 / 10_000)}% of fees`}</M></Row>
                 <Row k="Poolsmith fee">None</Row>
                 <Row k="Exit">Any time</Row>
                 <Row k="Risk">{kind === "Active" ? "Falls behind faster when ETH moves a lot" : kind === "Calm" ? "Earns fewer fees, copes better" : "In between"}</Row>
@@ -205,5 +206,14 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
         </div>
       </div>
     </main>
+  );
+}
+
+/** A rule's name that explains the rule on hover and keyboard focus. */
+function RuleName({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <Tip focusable text={text}>
+      <span className="rulename">{children}</span>
+    </Tip>
   );
 }

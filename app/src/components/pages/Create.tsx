@@ -29,6 +29,7 @@ import { useTx } from "@/lib/tx-provider";
 import { splitSeed } from "@/lib/forge-seed";
 import { slippageBps } from "@/lib/slippage";
 import { PriceProtection, TokenField, type PayToken } from "./panel-parts";
+import { EXPLAIN } from "@/lib/explain";
 
 /**
  * The first deposit the form suggests: the prototype's starting amount, small enough for a test wallet. A suggestion, not
@@ -36,7 +37,7 @@ import { PriceProtection, TokenField, type PayToken } from "./panel-parts";
  */
 const SUGGESTED_SEED = { ETH: "0.002", USDC: "4" };
 
-const FIELDS: { items: { k: RuleKey; label: string; unit: string; help?: string }[] }[] = [
+const FIELDS: { items: { k: RuleKey; label: string; unit: string }[] }[] = [
   {
     items: [
       { k: "t", label: "Move back at", unit: "% off centre" },
@@ -56,12 +57,17 @@ function PlainSlider({ id, label, left, right, step, valueText, onStep, exact, h
           {exact.unit}
         </span>
       </div>
-      <input id={id} type="range" min={0} max={STEPS} step={1} value={step} aria-valuetext={valueText} aria-describedby={error ? `${id}-msg` : undefined} onChange={(e) => onStep(Number(e.target.value))} />
+      <input id={id} type="range" min={0} max={STEPS} step={1} value={step} aria-valuetext={valueText} aria-describedby={describedBy(id, help, error)} onChange={(e) => onStep(Number(e.target.value))} />
       <div className="ends"><span>{left}</span><span>{right}</span></div>
-      {help ? <p className="help">{help}</p> : null}
+      {help ? <p className="help" id={`${id}-help`}>{help}</p> : null}
       {error ? <p className="msg" id={`${id}-msg`} aria-live="polite">{error}</p> : null}
     </div>
   );
+}
+
+/** Links a control to its help line and its message, so a screen reader reads both. */
+function describedBy(id: string, help?: string, msg?: string): string | undefined {
+  return [help ? `${id}-help` : null, msg ? `${id}-msg` : null].filter(Boolean).join(" ") || undefined;
 }
 
 function Field({ id, label, value, onChange, onBlur, unit, help, err, warn, text, placeholder }: { id: string; label: string; value: string; onChange: (v: string) => void; onBlur?: () => void; unit: string; help?: string; err?: string; warn?: string; text?: boolean; placeholder?: string }) {
@@ -69,10 +75,10 @@ function Field({ id, label, value, onChange, onBlur, unit, help, err, warn, text
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <div className={`inp ${err ? "err" : ""} ${text ? "txt" : ""}`}>
-        <input id={id} inputMode={text ? "text" : "decimal"} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={err ? true : undefined} aria-describedby={err || warn ? `${id}-msg` : undefined} onBlur={onBlur} onChange={(e) => onChange(e.target.value)} />
+        <input id={id} inputMode={text ? "text" : "decimal"} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={err ? true : undefined} aria-describedby={describedBy(id, help, err ?? warn)} onBlur={onBlur} onChange={(e) => onChange(e.target.value)} />
         <span className="u">{unit}</span>
       </div>
-      {help ? <p className="help">{help}</p> : null}
+      {help ? <p className="help" id={`${id}-help`}>{help}</p> : null}
       {err || warn ? <p className="msg" id={`${id}-msg`} aria-live="polite">{err ?? warn}</p> : null}
     </div>
   );
@@ -267,6 +273,7 @@ function Inner() {
 
   const picks = (Object.keys(PRESETS) as PresetKey[]).map((k) => ({ label: PRESETS[k].label, halfWidth: PRESETS[k].config.halfWidth, key: k }));
   const t = parsed.typed;
+  const helpFor: Partial<Record<RuleKey, string>> = { t: EXPLAIN.trigger(t.t), wait: EXPLAIN.wait(t.wait), keeper: EXPLAIN.gas(t.keeper) };
   const week = replay.data ? replayWeekLabel(replay.data.data.times) : "";
   const rulesForPicker = lastRules.current ?? PRESETS.balanced.config;
 
@@ -305,6 +312,7 @@ function Inner() {
             ) : (
               <Field id="f-w" label="Band" value={form.values.w} unit="% each side" err={parsed.errors.w} onChange={(v) => setForm((f) => editForm(f, "w", v))} />
             )}
+            <p className="help bandhelp">{EXPLAIN.band()}</p>
             <div style={{ marginTop: "var(--s4)" }}>
               <PlainSlider
                 id="often"
@@ -315,6 +323,7 @@ function Inner() {
                 valueText={`at most ${t.max} a day`}
                 onStep={(v) => setForm((f) => setFrequencyStep(f, v))}
                 exact={{ value: form.values.max, unit: "a day, at most", label: "Most moves in a day", onChange: (v) => setForm((f) => editForm(f, "max", v)) }}
+                help={EXPLAIN.moves(t.max)}
                 error={parsed.errors.max}
               />
               <PlainSlider
@@ -326,14 +335,15 @@ function Inner() {
                 valueText={`${fmtPct(t.floor)}%`}
                 onStep={(v) => setForm((f) => setFloorStep(f, v))}
                 exact={{ value: form.values.floor, unit: "% kept at every price", label: "Safety share, percent", onChange: (v) => setForm((f) => editForm(f, "floor", v)) }}
+                help={EXPLAIN.safety(t.floor)}
                 error={parsed.errors.floor}
               />
-              <Field id="f-fee" label="Creator's cut" value={form.values.fee} unit="% of gains" err={parsed.errors.fee} warn={feeWarn ? feeWarnTxt : undefined} onChange={(v) => setForm((f) => editForm(f, "fee", v))} />
+              <Field id="f-fee" label="Creator's cut" value={form.values.fee} unit="% of gains" help={EXPLAIN.cut(t.fee, true)} err={parsed.errors.fee} warn={feeWarn ? feeWarnTxt : undefined} onChange={(v) => setForm((f) => editForm(f, "fee", v))} />
               <details className="adv" open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)}>
                 <summary>Advanced</summary>
                 <div className="inner">
                   {FIELDS.flatMap((g) => g.items).map((f) => (
-                    <Field key={f.k} id={`f-${f.k}`} label={f.label} value={form.values[f.k]} unit={f.unit} help={f.help} err={parsed.errors[f.k]} onChange={(v) => setForm((s) => editForm(s, f.k, v))} />
+                    <Field key={f.k} id={`f-${f.k}`} label={f.label} value={form.values[f.k]} unit={f.unit} help={helpFor[f.k]} err={parsed.errors[f.k]} onChange={(v) => setForm((s) => editForm(s, f.k, v))} />
                   ))}
                 </div>
               </details>
