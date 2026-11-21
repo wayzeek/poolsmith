@@ -179,6 +179,9 @@ function Inner() {
   const fieldNames: Record<RuleKey, string> = { w: "band", t: "move back at", wait: "wait", max: "moves per day", floor: "safety share", keeper: "gas share", fee: "creator's cut" };
   const badRules = (Object.keys(parsed.errors) as RuleKey[]).map((k) => fieldNames[k]);
   const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : !amountOk ? `Enter ${isUsdc ? "a USDC" : "an ETH"} amount.` : tooMuch ? "Lower the deposit to what your wallet holds." : !swapped && !split ? (pools.isFetched ? "The pool can't swap that much at a fair price." : "Reading the pool.") : null;
+  // The vault refuses a forge while the pool sits too far from the market price; nobody signs one that would revert.
+  const waiting = market.data?.forgeOpen === false;
+  const gap = market.data?.poolGap ?? null;
   const forgeNeedsApprove = !!swapped && (allowance.data ?? 0n) < swapped.usdc;
   const swapNeedsApprove = isUsdc && !!split && (zapperAllowance.data ?? 0n) < split.swapIn;
 
@@ -282,8 +285,8 @@ function Inner() {
   else if (!isConnected) cta = <button className="btn primary block" onClick={() => connect({ connector: connectors[0] })}>Connect wallet</button>;
   else if (wrongChain) cta = <button className="btn primary block" onClick={() => switchChain({ chainId: defaultChainId })}>Switch to {chainById(defaultChainId)?.name}</button>;
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
-  else if (!swapped) cta = <button className="btn primary block" disabled={!!reason} onClick={() => void doSwap()}>Swap and continue</button>;
-  else cta = <button className="btn primary block" disabled={!parsed.rules || !nameOk} onClick={() => void doCreate()}>{parent ? "Forge new version" : "Forge"}</button>;
+  else if (!swapped) cta = <button className="btn primary block" disabled={!!reason || waiting} onClick={() => void doSwap()}>Swap and continue</button>;
+  else cta = <button className="btn primary block" disabled={!parsed.rules || !nameOk || waiting} onClick={() => void doCreate()}>{parent ? "Forge new version" : "Forge"}</button>;
 
   const summary = parsed.rules
     ? [
@@ -411,8 +414,13 @@ function Inner() {
                     <span aria-current={swapped ? "step" : undefined}>2. Forge</span>
                   </p>
                 ) : null}
+                {waiting && isConnected && !wrongChain && !stale ? (
+                  <p className="msg" role="status" style={{ marginBottom: "var(--s1)" }}>
+                    Forging waits until Poolsmith&apos;s pool catches up with the market price from Chainlink. On testnet nobody else trades this pool, so it moves once Poolsmith&apos;s keeper or anyone else trades it back in line.
+                  </p>
+                ) : null}
                 {cta}
-                {reason && !swapped && isConnected && !wrongChain && !stale ? <p className="note" style={{ marginTop: "var(--s1)" }}>{reason}</p> : null}
+                {reason && !waiting && !swapped && isConnected && !wrongChain && !stale ? <p className="note" style={{ marginTop: "var(--s1)" }}>{reason}</p> : null}
               </>
             )}
           </aside>

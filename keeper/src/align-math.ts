@@ -1,0 +1,74 @@
+// The aligner's arithmetic, kept free of any chain access so it can be tested on its own. Prices are Q96 values of USDC
+// raw units per wei, as in the vault; sqrt prices are Q64.96 as in the PoolManager.
+const Q96 = 2n ** 96n;
+const ONE_E6 = 1_000_000n;
+/** v4's TickMath bounds on a sqrt price. */
+const MIN_SQRT_PRICE = 4295128739n;
+const MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970342n;
+
+/** Integer square root, rounded down. */
+export function isqrt(n: bigint): bigint {
+  if (n < 2n) return n;
+  let r = n;
+  let y = (r + 1n) / 2n;
+  while (y < r) {
+    r = y;
+    y = (r + n / r) / 2n;
+  }
+  return r;
+}
+
+/** The sqrt price of a price, as AlignPool.sqrtPriceFromX96 computes it: sqrt(P x 2^96), kept inside v4's legal range. */
+export function sqrtFromPriceX96(priceX96: bigint): bigint {
+  let root = isqrt(priceX96 * Q96);
+  if (root < MIN_SQRT_PRICE) root = MIN_SQRT_PRICE + 1n;
+  if (root >= MAX_SQRT_PRICE) root = MAX_SQRT_PRICE - 1n;
+  return root;
+}
+
+/** The pool's price from its sqrt price, rounded down like the vault's `_priceFromSqrt`. */
+export function priceFromSqrt(sqrtPriceX96: bigint): bigint {
+  return (sqrtPriceX96 * sqrtPriceX96) / Q96;
+}
+
+/**
+ * The vault's `_insideBand`, in the same integer arithmetic: (1 - fBuy) Q <= P <= Q / (1 - fSell). `fees` are the
+ * hook's current fees in millionths. Forge and poke revert with PriceOutsideBand when this is false.
+ */
+export function insideBand(sqrtPriceX96: bigint, oraclePriceX96: bigint, fees: { sell: bigint; buy: bigint }): boolean {
+  if (fees.sell >= ONE_E6 || fees.buy >= ONE_E6) return false;
+  const pool = priceFromSqrt(sqrtPriceX96);
+  const lower = (oraclePriceX96 * (ONE_E6 - fees.buy)) / ONE_E6;
+  const upper = (oraclePriceX96 * ONE_E6) / (ONE_E6 - fees.sell);
+  return pool >= lower && pool <= upper;
+}
+
+/**
+ * The swap that brings the pool back to the oracle price: sell ETH (zeroForOne) when the pool is above it, USDC when
+ * below, with the oracle's sqrt price as the limit so the swap stops there and never overshoots. Null when the pool
+ * is already inside the band, or the oracle has no usable price.
+ */
+export function alignPlan(
+  poolSqrtX96: bigint,
+  oraclePriceX96: bigint,
+  fees: { sell: bigint; buy: bigint },
+): { zeroForOne: boolean; limitSqrtX96: bigint } | null {
+  if (oraclePriceX96 === 0n || insideBand(poolSqrtX96, oraclePriceX96, fees)) return null;
+  const limitSqrtX96 = sqrtFromPriceX96(oraclePriceX96);
+  return { zeroForOne: poolSqrtX96 > limitSqrtX96, limitSqrtX96 };
+}
+
+/**
+ * How much of the input to offer: the cap, the balance, and for ETH the balance less a gas reserve, whichever is least.
+ * Zero when nothing can be spent.
+ */
+export function spendable(cap: bigint, balance: bigint, reserve: bigint): bigint {
+  const have = balance > reserve ? balance - reserve : 0n;
+  return cap < have ? cap : have;
+}
+
+/** The wait after the n-th failure in a row (1 is the first): the base doubled each time, never beyond the ceiling. */
+export function backoffMs(failures: number, baseMs: number, maxMs: number): number {
+  if (failures <= 0) return 0;
+  return Math.min(maxMs, baseMs * 2 ** (failures - 1));
+}

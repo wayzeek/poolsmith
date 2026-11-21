@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { alignPlan, backoffMs, insideBand, sqrtFromPriceX96, spendable } from "./align-math.ts";
+
+const Q96 = 2n ** 96n;
+/** About $4000 per ETH: 4e-9 USDC raw per wei. */
+const oracle = (Q96 * 4n) / 1_000_000_000n;
+const fees = { sell: 1950n, buy: 1950n };
+const at = (ppm: bigint) => sqrtFromPriceX96((oracle * ppm) / 1_000_000n);
+
+test("the oracle's own sqrt price is inside the band and needs no swap", () => {
+  assert.equal(insideBand(sqrtFromPriceX96(oracle), oracle, fees), true);
+  assert.equal(alignPlan(sqrtFromPriceX96(oracle), oracle, fees), null);
+});
+
+test("the band edges follow each side's fee", () => {
+  assert.equal(insideBand(at(1_001_900n), oracle, fees), true);
+  assert.equal(insideBand(at(1_002_100n), oracle, fees), false);
+  assert.equal(insideBand(at(998_200n), oracle, fees), true);
+  assert.equal(insideBand(at(998_000n), oracle, fees), false);
+  assert.equal(insideBand(at(991_000n), oracle, { sell: 0n, buy: 10_000n }), true);
+});
+
+test("a pool above the oracle sells ETH, one below sells USDC, both limited at the oracle price", () => {
+  const above = alignPlan(at(1_006_000n), oracle, fees);
+  assert.equal(above?.zeroForOne, true);
+  assert.equal(above?.limitSqrtX96, sqrtFromPriceX96(oracle));
+  const below = alignPlan(at(994_000n), oracle, fees);
+  assert.equal(below?.zeroForOne, false);
+  assert.equal(below?.limitSqrtX96, sqrtFromPriceX96(oracle));
+});
+
+test("without an oracle price there is nothing to align to", () => {
+  assert.equal(alignPlan(at(1_006_000n), 0n, fees), null);
+});
+
+test("a fee of a hundred percent counts as outside, as the vault reverts on it", () => {
+  assert.equal(insideBand(sqrtFromPriceX96(oracle), oracle, { sell: 1_000_000n, buy: 0n }), false);
+});
+
+test("the sqrt price stays inside v4's legal range", () => {
+  assert.equal(sqrtFromPriceX96(0n) > 4295128739n, true);
+  assert.equal(sqrtFromPriceX96(2n ** 250n) < 1461446703485210103287273052203988822378723970342n, true);
+});
+
+test("spendable is the least of the cap and the balance after the reserve", () => {
+  assert.equal(spendable(10n, 100n, 0n), 10n);
+  assert.equal(spendable(10n, 5n, 0n), 5n);
+  assert.equal(spendable(10n, 100n, 95n), 5n);
+  assert.equal(spendable(10n, 50n, 80n), 0n);
+});
+
+test("backoff doubles per failure up to the ceiling", () => {
+  assert.equal(backoffMs(0, 1000, 8000), 0);
+  assert.equal(backoffMs(1, 1000, 8000), 1000);
+  assert.equal(backoffMs(3, 1000, 8000), 4000);
+  assert.equal(backoffMs(10, 1000, 8000), 8000);
+});

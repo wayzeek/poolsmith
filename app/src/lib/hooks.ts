@@ -19,6 +19,7 @@ import {
   loadZapPools,
 } from "./chain-data";
 import { priceFromX96, sqrtFromPriceX96 } from "./liquidity.ts";
+import { insideBand } from "./band.ts";
 import { looksPushed } from "./pushed.ts";
 import { FRESH_AGE, ROYALTY_GRACE_AGE } from "./oracle.ts";
 import { loadLatest, loadReplay } from "./replay.ts";
@@ -71,6 +72,8 @@ export type Market = {
   poolLooksPushed: boolean;
   /** Pool price relative to the oracle price, minus one; null when either is missing. */
   poolGap: number | null;
+  /** Whether the vault would accept a forge at this pool price (its exact check); null when the pool, fees or oracle cannot be read. */
+  forgeOpen: boolean | null;
 };
 
 
@@ -100,6 +103,7 @@ export function useMarket() {
           staleness: Number(oracle.age),
           poolGap: pool ? (sqrtPool * sqrtPool) / price - 1 : null,
           poolLooksPushed: !!pool && fresh && looksPushed(sqrtPool * sqrtPool, price, fees),
+          forgeOpen: pool && fees ? insideBand(pool, oracle.priceX96, fees) : null,
         };
       }
       if (!pool) return null;
@@ -112,6 +116,7 @@ export function useMarket() {
         staleness: Infinity,
         poolGap: null,
         poolLooksPushed: false,
+        forgeOpen: null,
       };
     },
   });

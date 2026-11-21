@@ -3,10 +3,13 @@
 //
 // Flags: --no-keeper  index and serve only, no key needed
 //        --dry-run    run the keeper's checks but send nothing; needs KEEPER_ADDRESS, no key or password
+//        --align      also trade the pool back to the oracle price when it drifts outside the vault's band (see
+//                     aligner.ts); needs ALIGN_MAX_ETH and ALIGN_MAX_USDC, and cannot run with --no-keeper
 // Env:   RPC_URL (default the public Unichain Sepolia RPC), VAULT and START_BLOCK (default from deployments/ and
 //        broadcast/), PORT (8787), POLL_MS (4000), KEYSTORE (a Foundry keystore name or path; the password is
 //        prompted), PRIVATE_KEY (alternative to KEYSTORE), KEEPER_ADDRESS (for --dry-run), ALWAYS_POKE (see keeper.ts).
 import { createPublicClient, http, type Account, type Address } from "viem";
+import { readAlignSettings, startAligner } from "./aligner.ts";
 import { loadConfig, log } from "./config.ts";
 import { Indexer } from "./indexer.ts";
 import { startKeeper } from "./keeper.ts";
@@ -16,6 +19,10 @@ import { loadSigner } from "./signer.ts";
 const args = new Set(process.argv.slice(2));
 const noKeeper = args.has("--no-keeper");
 const dryRun = args.has("--dry-run");
+const align = args.has("--align");
+if (align && noKeeper) throw new Error("--align needs the keeper account: drop --no-keeper");
+// Read before the password prompt so a missing cap fails at once.
+const alignSettings = align ? readAlignSettings() : undefined;
 
 const config = await loadConfig();
 const client = createPublicClient({ chain: config.chain, transport: http(config.rpc) });
@@ -34,5 +41,8 @@ if (!noKeeper) {
 const indexer = new Indexer(config, client);
 serve(config, indexer);
 indexer.start();
-if (account) startKeeper(config, client, account, dryRun);
+if (account) {
+  if (alignSettings) startAligner(config, client, account, dryRun, alignSettings);
+  startKeeper(config, client, account, dryRun);
+}
 else log("keeper off (--no-keeper): indexing and serving only");

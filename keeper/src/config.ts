@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { anvil, unichainSepolia } from "viem/chains";
-import { createPublicClient, http, type Address, type Chain } from "viem";
+import { createPublicClient, http, isAddress, type Address, type Chain } from "viem";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -15,6 +15,8 @@ export type Config = {
   rpc: string;
   chain: Chain;
   vault: Address;
+  /** The PoolAligner the opt-in aligner calls: ALIGNER, else the deployment file's poolAligner. */
+  aligner?: Address;
   startBlock: bigint;
   port: number;
   pollMs: number;
@@ -41,6 +43,7 @@ export async function loadConfig(): Promise<Config> {
     rpc,
     chain,
     vault,
+    aligner: alignerAddress(process.env.ALIGNER ?? deployment?.poolAligner),
     startBlock: BigInt(start),
     port: Number(process.env.PORT ?? 8787),
     pollMs: Number(process.env.POLL_MS ?? 4000),
@@ -48,7 +51,7 @@ export async function loadConfig(): Promise<Config> {
   };
 }
 
-function readDeployment(chainId: number): { vault?: Address; deployBlock?: number } | undefined {
+function readDeployment(chainId: number): { vault?: Address; poolAligner?: Address; deployBlock?: number } | undefined {
   const p = join(root, "deployments", files[chainId]);
   return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : undefined;
 }
@@ -65,4 +68,11 @@ function deployBlockFromBroadcast(chainId: number, vault: Address): number | und
 
 export function log(message: string) {
   console.log(`${new Date().toISOString()} ${message}`);
+}
+
+/** The PoolAligner address, checked so a typo fails at startup rather than as an RPC error mid-run. */
+function alignerAddress(raw: string | undefined): Address | undefined {
+  if (raw === undefined) return undefined;
+  if (!isAddress(raw)) throw new Error(`ALIGNER is not an address: ${raw}`);
+  return raw;
 }

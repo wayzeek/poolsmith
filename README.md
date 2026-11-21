@@ -116,6 +116,13 @@ KEYSTORE=poolsmith-deployer pnpm service       # index, serve and keep (prompts 
 NEXT_PUBLIC_INDEXER_URL=http://127.0.0.1:8787 pnpm app
 ```
 
+On Unichain Sepolia no arbitrageur trades the pool, so every Chainlink update leaves it off the oracle price, and while it sits outside the vault's band, forging and poking revert. `--align` makes the keeper close that gap itself: when the pool is outside the band (the vault's own check, with the hook's current fees), it swaps from the keeper's account through the deployed `PoolAligner` with the limit price at the oracle price, so it stops there and never overshoots. It is off unless the flag is given. `ALIGN_MAX_ETH` and `ALIGN_MAX_USDC` cap what one trade may spend and have no defaults, so the flag fails without them. Selling ETH keeps back twice the estimated gas; selling USDC approves the aligner for that trade only and resets the allowance to zero afterwards. It does nothing while the oracle is stale or the account holds nothing to sell, sends one transaction at a time, and backs off (15 seconds, doubling to 5 minutes) after a failure. The aligner address comes from `poolAligner` in `deployments/unichain-sepolia.json`, or `ALIGNER`. Each alignment is logged with the pool price before and after and the amounts. With `--dry-run` it only simulates. The aligner and the keeper's pokes send from the same account with separate guards, so a poke and an alignment landing together can collide on the nonce; the one that loses retries on its next round.
+
+```bash
+KEYSTORE=poolsmith-deployer ALIGN_MAX_ETH=0.05 ALIGN_MAX_USDC=100 pnpm service --align
+KEEPER_ADDRESS=0x... ALIGN_MAX_ETH=0.05 ALIGN_MAX_USDC=100 pnpm service --dry-run --align
+```
+
 The app reads from the service when `NEXT_PUBLIC_INDEXER_URL` is set. Without it, or if the service is down, the app reads the logs from the RPC itself in 1000-block windows, which works but is slower as the chain grows. The service takes `RPC_URL` (default the public Unichain Sepolia RPC), `VAULT` and `START_BLOCK` (both default from `deployments/` and `broadcast/`), `PORT` (default 8787) and `POLL_MS` (default 4000).
 
 To deploy on Unichain Sepolia, `script/Deploy.s.sol` takes a keystore account: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`.
