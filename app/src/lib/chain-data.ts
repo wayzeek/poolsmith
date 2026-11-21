@@ -1,4 +1,4 @@
-import { getAbiItem, parseAbi, type Address, type PublicClient } from "viem";
+import { parseAbi, parseEventLogs, type Address, type Hex, type Log, type PublicClient } from "viem";
 import { keccak256, encodeAbiParameters, concatHex, pad, toHex } from "viem";
 import { hookAbi, vaultAbi } from "@poolsmith/abi";
 import type { Deployment } from "./chains";
@@ -84,11 +84,6 @@ export async function loadPoolSqrtPrice(client: PublicClient, d: Deployment): Pr
   }
 }
 
-const forgedEvent = getAbiItem({ abi: vaultAbi, name: "StrategyForged" });
-const depositedEvent = getAbiItem({ abi: vaultAbi, name: "Deposited" });
-const withdrawnEvent = getAbiItem({ abi: vaultAbi, name: "Withdrawn" });
-const feesEvent = getAbiItem({ abi: vaultAbi, name: "FeesCollected" });
-
 const feedAbi = parseAbi(["function latestRoundData() view returns (uint80, int256, uint256, uint256 updatedAt, uint80)"]);
 
 /** Unix time the ETH/USD feed last updated, or null when the deployment has no feed address or it cannot be read. */
@@ -149,15 +144,71 @@ export async function loadPricesAt(client: PublicClient, d: Deployment, chainId:
 
 export type DepositLog = { strategyId: number; account: Address; shares: bigint; amount0: bigint; amount1: bigint; block: bigint };
 
+/** The public RPC refuses eth_getLogs ranges wider than 1000 blocks, so reads are cut into windows this size. */
+const LOG_WINDOW = 1000n;
+const LOG_PARALLEL = 6;
+
+type RawLog = { blockNumber: bigint; logIndex: number; transactionHash: Hex; address: Address; topics: Hex[]; data: Hex };
+
+const vaultLogCache = new Map<string, { scannedTo: bigint; logs: RawLog[] }>();
+/** Blocks re-read behind the last scan, so a short reorg is overwritten rather than kept. */
+const REORG_MARGIN = 10n;
+/** How many blocks the indexer may trail the head before the app stops trusting it. */
+const INDEXER_MAX_LAG = 300n;
+
+/** Every log the vault emitted since its deployment, from the local indexer when NEXT_PUBLIC_INDEXER_URL is set. */
+async function loadVaultLogs(client: PublicClient, d: Deployment): Promise<RawLog[]> {
+  const indexer = process.env.NEXT_PUBLIC_INDEXER_URL;
+  if (indexer) {
+    try {
+      return await loadIndexerLogs(indexer, client, d);
+    } catch (e) {
+      console.warn(`indexer at ${indexer} unavailable (${e instanceof Error ? e.message : e}); reading logs from the RPC`);
+    }
+  }
+  return loadRpcLogs(client, d);
+}
+
+async function loadIndexerLogs(url: string, client: PublicClient, d: Deployment): Promise<RawLog[]> {
+  const res = await fetch(`${url.replace(/\/$/, "")}/logs`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body: { vault: string; chainId: number; startBlock: number; scannedTo: number; logs: (Omit<RawLog, "blockNumber"> & { blockNumber: number })[] } = await res.json();
+  if (body.vault.toLowerCase() !== d.vault.toLowerCase() || body.chainId !== client.chain?.id) throw new Error("it indexes another vault");
+  if (body.startBlock > (d.deployBlock ?? 0)) throw new Error("it starts after the vault's deployment");
+  // Still catching up: its history would look complete but end early.
+  if ((await client.getBlockNumber()) - BigInt(body.scannedTo) > INDEXER_MAX_LAG) throw new Error("it is still catching up");
+  return body.logs.map((l) => ({ ...l, blockNumber: BigInt(l.blockNumber) }));
+}
+
+/** Direct RPC fallback: one address-only getLogs per 1000-block window, remembering what it has read so a refresh only reads the new blocks. */
+async function loadRpcLogs(client: PublicClient, d: Deployment): Promise<RawLog[]> {
+  const key = `${client.chain?.id}:${d.vault}`;
+  const cached = vaultLogCache.get(key);
+  const head = await client.getBlockNumber();
+  const start = BigInt(d.deployBlock ?? 0);
+  const from = cached ? (cached.scannedTo - REORG_MARGIN + 1n > start ? cached.scannedTo - REORG_MARGIN + 1n : start) : start;
+  const windows: [bigint, bigint][] = [];
+  for (let a = from; a <= head; a += LOG_WINDOW) windows.push([a, a + LOG_WINDOW - 1n > head ? head : a + LOG_WINDOW - 1n]);
+  const fresh: RawLog[] = [];
+  for (let i = 0; i < windows.length; i += LOG_PARALLEL) {
+    const batch = await Promise.all(
+      windows.slice(i, i + LOG_PARALLEL).map(([fromBlock, toBlock]) => client.getLogs({ address: d.vault, fromBlock, toBlock })),
+    );
+    for (const logs of batch) fresh.push(...(logs as unknown as RawLog[]));
+  }
+  const kept = (cached?.logs ?? []).filter((l) => l.blockNumber < from);
+  const logs = [...kept, ...fresh];
+  vaultLogCache.set(key, { scannedTo: head, logs });
+  return logs;
+}
+
 /** Everything the registry needs from the vault's logs, in one pass for all strategies. */
 export async function loadAllLogs(client: PublicClient, d: Deployment) {
-  const base = { address: d.vault, fromBlock: BigInt(d.deployBlock ?? 0), toBlock: "latest" as const };
-  const [forged, deposited, withdrawn, fees] = await Promise.all([
-    client.getLogs({ ...base, event: forgedEvent }),
-    client.getLogs({ ...base, event: depositedEvent }),
-    client.getLogs({ ...base, event: withdrawnEvent }),
-    client.getLogs({ ...base, event: feesEvent }),
-  ]);
+  const parsed = parseEventLogs({ abi: vaultAbi, logs: (await loadVaultLogs(client, d)) as unknown as Log[] });
+  const forged = parsed.filter((l) => l.eventName === "StrategyForged");
+  const deposited = parsed.filter((l) => l.eventName === "Deposited");
+  const withdrawn = parsed.filter((l) => l.eventName === "Withdrawn");
+  const fees = parsed.filter((l) => l.eventName === "FeesCollected");
   return {
     names: new Map(forged.map((l) => [Number(l.args.strategyId), l.args.name ?? ""] as const)),
     deposits: deposited.map(

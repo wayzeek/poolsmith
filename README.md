@@ -16,7 +16,7 @@ Three contracts share the work.
 
 `PoolsmithZapper` lets a depositor bring a single token. It splits the swap between Poolsmith's own pool and one pinned outside pool, checks the Poolsmith leg against the oracle band, and deposits through a signed EIP-712 authorisation. The vault itself never calls an outside router.
 
-The repo also holds a keeper bot (`keeper/`) that simulates `poke` for every strategy each block and sends it only when the strategy's budget covers the gas, and a Next.js app (`app/`) with pages to forge a strategy, deposit and withdraw, and watch a replayed week.
+The repo also holds a local service (`keeper/`) that indexes the vault's events and runs a keeper bot, which simulates `poke` for every strategy each block and sends it only when the strategy's budget covers the gas, and a Next.js app (`app/`) with pages to forge a strategy, deposit and withdraw, and watch a replayed week.
 
 ## Results from replayed weeks
 
@@ -102,7 +102,21 @@ forge script script/LocalDemo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast 
 pnpm app                                   # http://localhost:3000
 ```
 
-The three demo strategies are forged by anvil accounts 2, 3 and 4 (Active ETH, Balanced ETH and Steady ETH), with the settings in `data/replay-run-2026-10-26-settings.json`, so import one of those keys into your wallet to see a creator's page. The mock feeds go stale 24 hours after deployment, after which rebalances and deposits revert, so redeploy on a fresh anvil for a later session. The replay page reads the results in `out-sim/`, so run the replay first if you want it filled. The keeper runs with `RPC_URL`, `PRIVATE_KEY` and `VAULT` set: `pnpm keeper`.
+The three demo strategies are forged by anvil accounts 2, 3 and 4 (Active ETH, Balanced ETH and Steady ETH), with the settings in `data/replay-run-2026-10-26-settings.json`, so import one of those keys into your wallet to see a creator's page. The mock feeds go stale 24 hours after deployment, after which rebalances and deposits revert, so redeploy on a fresh anvil for a later session. The replay page reads the results in `out-sim/`, so run the replay first if you want it filled. The keeper runs inside the local service described below: `pnpm service`.
+
+### Local service: indexer and keeper
+
+The public Unichain Sepolia RPC refuses `eth_getLogs` over more than 1000 blocks, so the app cannot read the vault's history in one call once the chain has moved on from the deployment. `pnpm service` runs one small local process that fixes this. It reads the vault's events in 1000-block windows from the deploy block, keeps following the head, saves everything to a git-ignored file in `keeper/data/` so a restart resumes where it stopped, and serves the logs at `http://127.0.0.1:8787/logs` with open CORS. The same process runs the keeper.
+
+To index only, which needs no key, run `pnpm service --no-keeper`. To run the keeper as well, point `KEYSTORE` at a Foundry keystore, either a name under `~/.foundry/keystores` or a file path, and type its password when asked. The password is read without echo, and the key is never printed or written anywhere. `PRIVATE_KEY` still works as an alternative. Add `--dry-run` with `KEEPER_ADDRESS` set to check what the keeper would poke without sending anything.
+
+```bash
+pnpm service --no-keeper                       # index and serve only
+KEYSTORE=poolsmith-deployer pnpm service       # index, serve and keep (prompts for the password)
+NEXT_PUBLIC_INDEXER_URL=http://127.0.0.1:8787 pnpm app
+```
+
+The app reads from the service when `NEXT_PUBLIC_INDEXER_URL` is set. Without it, or if the service is down, the app reads the logs from the RPC itself in 1000-block windows, which works but is slower as the chain grows. The service takes `RPC_URL` (default the public Unichain Sepolia RPC), `VAULT` and `START_BLOCK` (both default from `deployments/` and `broadcast/`), `PORT` (default 8787) and `POLL_MS` (default 4000).
 
 To deploy on Unichain Sepolia, `script/Deploy.s.sol` takes a keystore account: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`.
 
