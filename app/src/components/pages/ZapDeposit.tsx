@@ -6,30 +6,31 @@ import { useConfig } from "wagmi";
 import { signTypedData } from "wagmi/actions";
 import { useWallet } from "@/lib/wallet";
 import { vaultAbi, zapperAbi } from "@poolsmith/abi";
-import { ETH_ICON, M, USDC_ICON } from "../ui";
+import { M } from "../ui";
 import { AUDIT, num, trim, usd } from "@/lib/copy";
 import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, useZapPools, useZapperAllowance } from "@/lib/hooks";
 import { parseEth, parseUsdc } from "@/lib/amounts";
 import { GAS_RESERVE_WEI } from "@/lib/position";
-import { minusBps, slippageBps } from "@/lib/slippage";
+import { slippageBps } from "@/lib/slippage";
 import { useTx } from "@/lib/tx-provider";
 import { fmtPct } from "@/lib/format";
 import { DEPOSIT_AUTH_TYPES, authDomain, depositAuth, newNonce } from "@/lib/zap-auth";
 import { isQuote, quoteZap } from "@/lib/zap";
 import type { StrategyView } from "@/lib/stats";
-import { PriceProtection, PushedNote, usePrimary } from "./panel-parts";
+import { PriceProtection, PushedNote, TokenField, usePrimary, type PayToken } from "./panel-parts";
 
 /** The vault's custom errors, so a revert that happens inside the vault still reads by name when the zapper is called. */
 const zapDepositAbi = [...zapperAbi, ...vaultAbi.filter((x) => x.type === "error")] as const;
 
-const DEFAULTS = { usdc: "100", eth: "0.05" };
+// Small, because the outside pool on the testnet holds about 20 USDC: a bigger swap would move its price a lot.
+const DEFAULTS = { usdc: "4", eth: "0.002" };
 
 /**
- * Paying with one token. The typed amount is the most that is ever spent: part of it is swapped into the strategy's
+ * The deposit form: one amount in ETH or USDC. The typed amount is the most that is ever spent: part of it is swapped into the strategy's
  * other token (through Poolsmith's pool where it can, a plain ETH/USDC pool for the rest), the vault takes both in the
  * strategy's mix, and whatever is left over comes straight back.
  */
-export function SingleDeposit({ view, tabs, picker, mode }: { view: StrategyView; tabs: React.ReactNode; picker: React.ReactNode; mode: "usdc" | "eth" }) {
+export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.ReactNode }) {
   const s = view.strategy;
   const config = useConfig();
   const { address } = useWallet();
@@ -45,7 +46,9 @@ export function SingleDeposit({ view, tabs, picker, mode }: { view: StrategyView
   const [amounts, setAmounts] = useState(DEFAULTS);
   const [slip, setSlip] = useState("0.5");
 
-  const isUsdc = mode === "usdc";
+  const [token, setToken] = useState<PayToken>("ETH");
+  const mode = token === "USDC" ? "usdc" : "eth";
+  const isUsdc = token === "USDC";
   const text = amounts[mode];
   const setText = (v: string) => setAmounts((a) => ({ ...a, [mode]: v }));
   const m = market.data;
@@ -154,27 +157,18 @@ export function SingleDeposit({ view, tabs, picker, mode }: { view: StrategyView
   return (
     <>
       {tabs}
-      {picker}
       <PriceProtection slip={slip} setSlip={setSlip} />
-      <div className={`tokin${tooMuch ? " bad" : ""}`}>
-        <div className="tr">
-          <input id="single" inputMode="decimal" autoComplete="off" aria-label={isUsdc ? "USDC to deposit" : "ETH to deposit"} value={text} onChange={(e) => setText(e.target.value)} />
-          <span className="chip">{isUsdc ? USDC_ICON : ETH_ICON}{isUsdc ? "USDC" : "ETH"}</span>
-        </div>
-        <div className="br">
-          <span className="note">
-            {hasAmount ? (isUsdc ? usd(Number(formatUnits(amountIn!, 6)), 2) : usdPrice ? usd(Number(formatEther(amountIn!)) * usdPrice) : "$0") : "$0"}
-          </span>
-          {isConnected ? (
-            <span className="note">
-              Balance <span className="nn">{balance === undefined ? "…" : isUsdc ? num(Number(formatUnits(balance, 6)), 2) : Number(formatEther(balance)).toFixed(4)}</span>{" "}
-              <button className="link note" disabled={balance === undefined} onClick={maxAmount}>
-                Max
-              </button>
-            </span>
-          ) : null}
-        </div>
-      </div>
+      <TokenField
+        id="single"
+        token={token}
+        onToken={setToken}
+        value={text}
+        onChange={setText}
+        bad={tooMuch}
+        balance={isConnected ? (balance === undefined ? "…" : isUsdc ? num(Number(formatUnits(balance, 6)), 2) : Number(formatEther(balance)).toFixed(4)) : null}
+        onMax={maxAmount}
+        maxDisabled={balance === undefined}
+      />
       {quote ? (
         <div className="sumrows">
           <div className="sumrow"><span>You pay at most</span><span><M>{typed}</M></span></div>

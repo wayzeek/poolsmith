@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+import {Vm} from "forge-std/Vm.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -263,6 +264,77 @@ contract ZapperTest is IntegrationBase {
         assertGe(alice.balance - _ethBefore, _minOut, "got ETH back");
         assertEq(usdc.balanceOf(address(zapper)), 0);
         _assertClaimsMatchBooks();
+    }
+
+    function test_swapExactIn_ethForUsdc_sendsOutputToCaller() public {
+        vm.deal(alice, 2 ether);
+        uint256 _usdcBefore = usdc.balanceOf(alice);
+        vm.prank(alice);
+        uint256 _out = zapper.swapExactIn{value: 1 ether}(address(0), 1 ether, 1);
+        assertGt(_out, 0);
+        assertEq(usdc.balanceOf(alice) - _usdcBefore, _out, "caller got the output");
+        assertEq(alice.balance, 1 ether, "ETH spent");
+        assertEq(usdc.balanceOf(address(zapper)), 0, "no USDC left");
+        assertEq(address(zapper).balance, 0, "no ETH left");
+    }
+
+    function test_swapExactIn_usdcForEth_sendsOutputToCaller() public {
+        usdc.mint(alice, 3000e6);
+        vm.startPrank(alice);
+        usdc.approve(address(zapper), 3000e6);
+        uint256 _ethBefore = alice.balance;
+        uint256 _out = zapper.swapExactIn(address(usdc), 3000e6, 1);
+        vm.stopPrank();
+        assertGt(_out, 0);
+        assertEq(alice.balance - _ethBefore, _out, "caller got the output");
+        assertEq(usdc.balanceOf(alice), 0, "USDC spent");
+        assertEq(usdc.balanceOf(address(zapper)), 0, "no USDC left");
+        assertEq(address(zapper).balance, 0, "no ETH left");
+    }
+
+    function test_swapExactIn_emitsSwapped_andPassesOnStrayFunds() public {
+        // A donation is not part of the swap's output but is not kept either.
+        usdc.mint(address(zapper), 5e6);
+        vm.deal(alice, 1 ether);
+        uint256 _before = usdc.balanceOf(alice);
+        vm.recordLogs();
+        vm.prank(alice);
+        uint256 _out = zapper.swapExactIn{value: 1 ether}(address(0), 1 ether, 1);
+        assertEq(usdc.balanceOf(alice) - _before, _out + 5e6, "output plus the stray balance");
+        assertEq(usdc.balanceOf(address(zapper)), 0);
+        Vm.Log[] memory _logs = vm.getRecordedLogs();
+        bool _found;
+        for (uint256 _i; _i < _logs.length; ++_i) {
+            if (_logs[_i].topics[0] == IPoolsmithZapper.Swapped.selector) {
+                (bool _zfo, uint256 _in, uint256 _o) = abi.decode(_logs[_i].data, (bool, uint256, uint256));
+                assertTrue(_zfo);
+                assertEq(_in, 1 ether);
+                assertEq(_o, _out);
+                _found = true;
+            }
+        }
+        assertTrue(_found, "Swapped emitted");
+    }
+
+    function test_swapExactIn_belowMinOut_reverts() public {
+        vm.deal(alice, 1 ether);
+        vm.prank(alice);
+        vm.expectPartialRevert(IPoolsmithZapper.PoolsmithZapper_InsufficientOutput.selector);
+        zapper.swapExactIn{value: 1 ether}(address(0), 1 ether, type(uint256).max);
+    }
+
+    function test_swapExactIn_rejectsBadInput() public {
+        vm.deal(alice, 2 ether);
+        vm.startPrank(alice);
+        vm.expectRevert(IPoolsmithZapper.PoolsmithZapper_InvalidInput.selector);
+        zapper.swapExactIn{value: 1 ether}(address(0), 2 ether, 0);
+        vm.expectRevert(IPoolsmithZapper.PoolsmithZapper_InvalidInput.selector);
+        zapper.swapExactIn(address(0), 0, 0);
+        vm.expectRevert(IPoolsmithZapper.PoolsmithZapper_InvalidInput.selector);
+        zapper.swapExactIn(address(0xdead), 1, 0);
+        vm.expectRevert(IPoolsmithZapper.PoolsmithZapper_InvalidInput.selector);
+        zapper.swapExactIn{value: 1}(address(usdc), 1, 0);
+        vm.stopPrank();
     }
 
     function test_zapDeposit_rejectsSpendAboveSignedCapAndUnknownToken() public {

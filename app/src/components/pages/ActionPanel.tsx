@@ -1,22 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { erc20Abi, formatEther, formatUnits } from "viem";
 import { useWallet } from "@/lib/wallet";
 import { vaultAbi } from "@poolsmith/abi";
 import { ETH_ICON, M, USDC_ICON } from "../ui";
 import { useStale } from "../Shell";
-import { AUDIT, num, trim, usd } from "@/lib/copy";
+import { usd } from "@/lib/copy";
 import { estimateExit } from "@/lib/exit";
-import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, usePositions, useUsdcAllowance, useAccountIn } from "@/lib/hooks";
-import { parseEth } from "@/lib/amounts";
+import { useDeployment, useMarket, usePositions, useAccountIn } from "@/lib/hooks";
 import { ROYALTY_GRACE_AGE } from "@/lib/oracle";
 import { strategyAssets } from "@/lib/liquidity";
-import { maxDepositWei, quoteDeposit, withdrawPreview } from "@/lib/position";
+import { withdrawPreview } from "@/lib/position";
 import { minusBps, slippageBps } from "@/lib/slippage";
 import { useTx } from "@/lib/tx-provider";
 import type { StrategyView } from "@/lib/stats";
-import type { PayWith } from "@/lib/zap";
 import { PriceProtection, PushedNote, usePrimary } from "./panel-parts";
 import { SingleDeposit } from "./ZapDeposit";
 
@@ -54,171 +51,7 @@ export function ActionPanel({ view, initialTab }: { view: StrategyView; initialT
         ) : null}
       </>
     );
-  return <DepositTab view={view} tabs={tabs} />;
-}
-
-const PAY_OPTIONS: { id: PayWith; label: string }[] = [
-  { id: "both", label: "ETH and USDC" },
-  { id: "usdc", label: "USDC only" },
-  { id: "eth", label: "ETH only" },
-];
-
-/** Which tokens the person pays with. Paying with one token swaps part of it first; the amount typed is the most spent. */
-function PayWithPicker({ pay, setPay }: { pay: PayWith; setPay: (p: PayWith) => void }) {
-  return (
-    <div className="field" style={{ marginBottom: "var(--s2)" }}>
-      <span className="lbl">Pay with</span>
-      <div className="shares" role="group" aria-label="Pay with">
-        {PAY_OPTIONS.map((o) => (
-          <button key={o.id} onClick={() => setPay(o.id)} aria-pressed={pay === o.id}>
-            {o.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode }) {
-  const [pay, setPay] = useState<PayWith>("both");
-  const picker = <PayWithPicker pay={pay} setPay={setPay} />;
-  if (pay === "both") return <PairDeposit view={view} tabs={tabs} picker={picker} />;
-  return <SingleDeposit view={view} tabs={tabs} picker={picker} mode={pay} />;
-}
-
-function PairDeposit({ view, tabs, picker }: { view: StrategyView; tabs: React.ReactNode; picker: React.ReactNode }) {
-  const s = view.strategy;
-  const { deployment, chainId } = useDeployment();
-  const { isConnected, wrongChain, connectBtn, switchBtn } = usePrimary();
-  const market = useMarket();
-  const usdPrice = useEthUsd();
-  const bal = useBalances();
-  const allowance = useUsdcAllowance();
-  const batch = useCanBatch();
-  const { run, pendingKind } = useTx();
-  // The prototype's starting amount; the person is expected to change it.
-  const [ethAmt, setEthAmt] = useState("0.5");
-  const [slip, setSlip] = useState("0.5");
-
-  const m = market.data;
-  const assets = m ? strategyAssets(s, m.sqrtPool) : null;
-  const bps = slippageBps(slip) ?? 50;
-  const wei = parseEth(ethAmt);
-  const depOk = wei !== null && wei > 0n;
-  const quote = m && assets && depOk ? quoteDeposit(s, assets, m.price, wei!, bps) : null;
-  const usdcNeed = quote ? quote.usdcNeeded : 0;
-  const ethBad = isConnected && depOk && bal.eth !== undefined && wei! > bal.eth;
-  const usdcBad = isConnected && !!quote && bal.usdc !== undefined && usdcNeed > Number(bal.usdc);
-  const anyApprove = !!quote && (allowance.data ?? 0n) < quote.max1;
-  const batchKnown = batch !== undefined;
-  const needApproveStep = anyApprove && batch === false;
-  const busy = pendingKind !== null;
-  const pushed = !!m?.poolLooksPushed;
-
-  const approveCall = deployment && quote ? { address: deployment.usdc, abi: erc20Abi, functionName: "approve", args: [deployment.vault, quote.max1] } : null;
-  const depositCall =
-    deployment && quote ? { address: deployment.vault, abi: vaultAbi, functionName: "deposit", args: [BigInt(s.id), quote.max1, quote.minShares], value: wei! } : null;
-
-  const money = `${trim(Number(formatEther(wei ?? 0n)))} ETH and ${num(usdcNeed / 1e6, 2)} USDC`;
-
-  const submitApprove = () =>
-    approveCall &&
-    run({ kind: "approve", chainId, calls: [approveCall], pending: "Approving USDC.", ok: "USDC approved. Now deposit.", fail: "Approval failed." });
-  const submitDeposit = () =>
-    depositCall &&
-    run({
-      kind: "deposit",
-      chainId,
-      calls: anyApprove && approveCall ? [approveCall, depositCall] : [depositCall],
-      pending: anyApprove ? "Approving USDC and depositing." : "Depositing.",
-      ok: `Deposited ${money}.`,
-      fail: "Deposit failed, likely because ETH moved past your price protection.",
-    });
-
-  let cta;
-  if (!isConnected) cta = connectBtn;
-  else if (wrongChain) cta = switchBtn;
-  else if (!depOk) cta = <button className="btn primary block" disabled>Enter an amount</button>;
-  else if (assets && (assets.eth <= 0 || assets.usdc <= 0)) cta = <button className="btn primary block" disabled>Can&apos;t match this strategy&apos;s mix</button>;
-  else if (ethBad || usdcBad) cta = <button className="btn primary block" disabled>Not enough {ethBad ? "ETH" : "USDC"}</button>;
-  else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
-  else if (anyApprove && !batchKnown) cta = <button className="btn primary block" disabled>Deposit</button>;
-  else if (needApproveStep) cta = <button className="btn primary block" disabled={pushed || !quote} onClick={() => void submitApprove()}>Approve USDC</button>;
-  else cta = <button className="btn primary block" disabled={pushed || !quote} onClick={() => void submitDeposit()}>Deposit</button>;
-
-  const steps =
-    isConnected && depOk && !wrongChain && quote && batchKnown ? (
-      batch ? (
-        anyApprove ? (
-          <p className="note" style={{ marginBottom: "var(--s1)" }}>One confirmation: approve and deposit.</p>
-        ) : null
-      ) : (
-        <p className="steps2">
-          <span aria-current={needApproveStep ? "step" : undefined}>1. Approve USDC</span>
-          <span aria-current={needApproveStep ? undefined : "step"}>2. Deposit</span>
-        </p>
-      )
-    ) : null;
-
-  return (
-    <>
-      {tabs}
-      {picker}
-      <PriceProtection slip={slip} setSlip={setSlip} />
-      <div className={`tokin${ethBad ? " bad" : ""}`}>
-        <div className="tr">
-          <input id="eth" inputMode="decimal" autoComplete="off" aria-label="ETH to deposit" value={ethAmt} onChange={(e) => setEthAmt(e.target.value)} />
-          <span className="chip">{ETH_ICON}ETH</span>
-        </div>
-        <div className="br">
-          <span className="note">{depOk && usdPrice ? usd(Number(formatEther(wei!)) * usdPrice) : "$0"}</span>
-          {isConnected ? (
-            <span className="note">
-              Balance <span className="nn">{bal.eth !== undefined ? Number(formatEther(bal.eth)).toFixed(4) : "…"}</span>{" "}
-              <button
-                className="link note"
-                disabled={!assets || bal.eth === undefined || bal.usdc === undefined}
-                onClick={() => assets && bal.eth !== undefined && bal.usdc !== undefined && setEthAmt(trim(Number(formatEther(maxDepositWei(bal.eth, bal.usdc, assets)))))}
-              >
-                Max
-              </button>
-            </span>
-          ) : null}
-        </div>
-      </div>
-      <div className="plus" aria-hidden="true">+</div>
-      <div className={`tokin calc${usdcBad ? " bad" : ""}`}>
-        <div className="tr">
-          <span className="amt">{quote ? num(usdcNeed / 1e6, 2) : "0"}</span>
-          <span className="chip">{USDC_ICON}USDC</span>
-        </div>
-        <div className="br">
-          <span className="note">Matched to your ETH</span>
-          {isConnected ? (
-            <span className="note">
-              Balance <span className="nn">{bal.usdc !== undefined ? num(Number(formatUnits(bal.usdc, 6)), 2) : "…"}</span>
-            </span>
-          ) : null}
-        </div>
-      </div>
-      {quote ? (
-        <div className="sumrows">
-          <div className="sumrow"><span>You put in</span><span><M>{money.replace(" and ", " + ")}</M></span></div>
-          <div className="sumrow"><span>At most, with price protection</span><span><M>{`${num(Number(quote.max1) / 1e6, 2)} USDC`}</M></span></div>
-          <div className="sumrow total"><span>Total you put in</span><span><M>{usd(quote.worth)}</M></span></div>
-        </div>
-      ) : null}
-      {ethBad || usdcBad ? (
-        <p className="msg" style={{ marginBottom: "var(--s2)" }}>
-          This wallet has {ethBad ? `${Number(formatEther(bal.eth ?? 0n)).toFixed(4)} ETH` : `${num(Number(formatUnits(bal.usdc ?? 0n, 6)), 2)} USDC`}.
-        </p>
-      ) : null}
-      <PushedNote gap={pushed ? m?.poolGap : null} />
-      {steps}
-      {cta}
-      <p className="note" style={{ marginTop: "var(--s1)" }}>Withdraw any time. {AUDIT}</p>
-    </>
-  );
+  return <SingleDeposit view={view} tabs={tabs} />;
 }
 
 function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.ReactNode; stale: boolean }) {

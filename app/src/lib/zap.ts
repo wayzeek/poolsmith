@@ -15,7 +15,6 @@ const Q96 = 2n ** 96n;
 const Q96_NUM = 2 ** 96;
 const ONE_E6 = 1_000_000n;
 
-export type PayWith = "both" | "usdc" | "eth";
 
 /** What the app knows about one v4 pool: its sqrt price and in-range liquidity as plain numbers, raw token units. */
 export type PoolState = { sqrt: number; liquidity: number };

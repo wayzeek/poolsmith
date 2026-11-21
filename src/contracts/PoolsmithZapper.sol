@@ -136,6 +136,31 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
         emit Zapped(_strategyId, _account, false, _sellEth, _inPoolUsed, _outsideUsed);
     }
 
+    /// @inheritdoc IPoolsmithZapper
+    function swapExactIn(address _tokenIn, uint256 _amountIn, uint256 _minOut)
+        external
+        payable
+        returns (uint256 _amountOut)
+    {
+        bool _ethIn = _tokenIn == address(0);
+        if (_amountIn == 0 || (!_ethIn && _tokenIn != _USDC) || (_ethIn ? msg.value != _amountIn : msg.value != 0)) {
+            revert PoolsmithZapper_InvalidInput();
+        }
+        // The zapper holds nothing between calls, so what it holds of the output token before the swap is not the
+        // caller's; for an ETH output msg.value is zero, so the balance is unaffected by this call's value.
+        uint256 _outBefore = _ethIn ? IERC20(_USDC).balanceOf(address(this)) : address(this).balance;
+        if (!_ethIn) IERC20(_USDC).safeTransferFrom(msg.sender, address(this), _amountIn);
+
+        (, uint256 _used) = _swapLegs(_ethIn, 0, 0, _amountIn, 0);
+
+        uint256 _outAfter = _ethIn ? IERC20(_USDC).balanceOf(address(this)) : address(this).balance;
+        _amountOut = _outAfter - _outBefore;
+        if (_amountOut < _minOut) revert PoolsmithZapper_InsufficientOutput(_amountOut, _minOut);
+
+        _sweep(msg.sender);
+        emit Swapped(msg.sender, _ethIn, _used, _amountOut);
+    }
+
     /// @inheritdoc IUnlockCallback
     function unlockCallback(bytes calldata _data) external returns (bytes memory) {
         if (msg.sender != address(_POOL_MANAGER)) revert PoolsmithZapper_Unauthorized();

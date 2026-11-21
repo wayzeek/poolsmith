@@ -7,6 +7,7 @@ import { chainById, defaultChainId } from "@/lib/chains";
 import { fmtPct, fmtSignedPct } from "@/lib/format";
 import { useDeployment } from "@/lib/hooks";
 import { ORACLE_DEVIATION } from "@/lib/pushed";
+import { TokenIcon } from "../ui";
 
 export function PriceProtection({ slip, setSlip }: { slip: string; setSlip: (v: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -61,5 +62,65 @@ export function PushedNote({ gap }: { gap: number | null | undefined }) {
     <p className="msg" role="alert" style={{ marginBottom: "var(--s2)" }}>
       Paused: the pool price is {fmtSignedPct(gap * 100)} off the oracle (over {fmtPct(ORACLE_DEVIATION * 100)}). It should settle in a few blocks.
     </p>
+  );
+}
+
+export type PayToken = "ETH" | "USDC";
+
+/**
+ * One line to pay with: the amount, the wallet's balance with Max, and a dropdown that picks ETH or USDC. The dropdown is
+ * a native select, so it works with the keyboard and on a phone; the icon is drawn over its left edge.
+ */
+export function TokenField({
+  id,
+  token,
+  onToken,
+  value,
+  onChange,
+  bad,
+  describedBy,
+  balance,
+  onMax,
+  maxDisabled,
+  locked,
+}: {
+  id: string;
+  token: PayToken;
+  onToken: (t: PayToken) => void;
+  value: string;
+  onChange: (v: string) => void;
+  bad?: boolean;
+  describedBy?: string;
+  /** Formatted balance, or null when no wallet is connected. */
+  balance: string | null;
+  onMax: () => void;
+  maxDisabled?: boolean;
+  /** Fixed once the amount is spent on a first step. */
+  locked?: boolean;
+}) {
+  return (
+    <div className={`tokin one${bad ? " bad" : ""}`}>
+      <div className="tr">
+        <input id={id} inputMode="decimal" autoComplete="off" aria-label={`${token} to pay`} aria-describedby={describedBy} value={value} readOnly={locked} onChange={(e) => onChange(e.target.value)} />
+        {balance !== null ? (
+          <span className="note bal">
+            Balance <span className="nn">{balance}</span>{" "}
+            <button className="link note" disabled={maxDisabled} onClick={onMax}>
+              Max
+            </button>
+          </span>
+        ) : null}
+        <span className="tokpick">
+          <TokenIcon token={token} />
+          <select aria-label="Pay with" disabled={locked} value={token} onChange={(e) => onToken(e.target.value as PayToken)}>
+            <option value="ETH">ETH</option>
+            <option value="USDC">USDC</option>
+          </select>
+          <svg className="caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
+            <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+        </span>
+      </div>
+    </div>
   );
 }

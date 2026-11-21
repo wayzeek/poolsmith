@@ -259,6 +259,13 @@ td.r,th.r{text-align:right}
 .tokin.calc:hover{border-color:var(--line)}
 .chip{display:inline-flex;align-items:center;gap:var(--s1);font-size:17px;line-height:26px}
 .tok{flex:none;display:block}
+.tokin.one .tr{gap:var(--s2)}
+.tokin .bal{flex:none;white-space:nowrap}
+.tokpick{position:relative;flex:none;display:inline-flex;align-items:center}
+.tokpick .tok{position:absolute;left:0;pointer-events:none}
+.tokpick .caret{position:absolute;right:0;pointer-events:none;color:var(--muted)}
+.tokpick select{appearance:none;-webkit-appearance:none;border:0;border-radius:0;background:transparent;color:var(--ink);font:inherit;font-size:17px;line-height:26px;padding:2px 18px 2px 28px;cursor:pointer}
+.tokpick select:hover{color:var(--ink)}
 .tokpair{display:inline-flex;align-items:center;gap:var(--s1)}
 .plus{text-align:center;color:var(--muted);line-height:24px}
 .sumrows{margin:var(--s3) 0}
@@ -299,6 +306,9 @@ td.r,th.r{text-align:right}
   .strip .stat.big{grid-column:1/-1}
   .toast{left:var(--s2);right:var(--s2);width:auto;bottom:72px}
   .tokin input,.tokin .amt{font-size:24px}
+  .tokin.one .tr{flex-wrap:wrap}
+  .tokin.one input{flex:1 1 90px}
+  .tokin.one .bal{order:3;flex-basis:100%}
 }
 
 /* ---- pixel art: one integer scale, crisp, sitting directly on the paper ---- */

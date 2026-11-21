@@ -7,30 +7,34 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { erc20Abi, formatEther, formatUnits, parseEventLogs } from "viem";
 import { useConnect, useSwitchChain } from "wagmi";
 import { useHydrated, useWallet } from "@/lib/wallet";
-import { vaultAbi } from "@poolsmith/abi";
+import { vaultAbi, zapperAbi } from "@poolsmith/abi";
 import { Hallmark, StageCanvas } from "../art";
 import { RangePicker } from "../RangePicker";
-import { ETH_ICON, M, USDC_ICON } from "../ui";
+import { M } from "../ui";
 import { replayWeekLabel, useStale } from "../Shell";
 import { chainById, defaultChainId } from "@/lib/chains";
 import { fmtPct } from "@/lib/format";
 import { configTuple, hallmarkOf } from "@/lib/hallmark";
-import { useRegistry, useBalances, useCanBatch, useDeployment, useEthUsd, useFirstWithHallmark, useReplay, useUsdcAllowance, useWorld } from "@/lib/hooks";
+import { useRegistry, useBalances, useDeployment, useEthUsd, useFirstWithHallmark, useMarket, useReplay, useUsdcAllowance, useWorld, useZapPools, useZapperAllowance } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import { parseEth, parseUsdc } from "@/lib/amounts";
+import { ZERO_ADDRESS } from "@/lib/zap-auth";
 import { editForm, formFromConfig, parseForm, PRESETS, type PresetKey, type RuleKey } from "@/lib/rules-form";
 import { GAS_RESERVE_WEI } from "@/lib/position";
-import { num, usd } from "@/lib/copy";
+import { num, trim, usd } from "@/lib/copy";
 import type { Rules } from "@/lib/rules";
 import { bandLabel } from "@/lib/range";
 import { STEPS, floorToStep, frequencyToStep, setBandTicks, setFloorStep, setFrequencyStep } from "@/lib/plain-controls";
 import { useTx } from "@/lib/tx-provider";
+import { splitSeed } from "@/lib/forge-seed";
+import { slippageBps } from "@/lib/slippage";
+import { PriceProtection, TokenField, type PayToken } from "./panel-parts";
 
 /**
  * The first deposit the form suggests: the prototype's starting amount, small enough for a test wallet. A suggestion, not
- * a rule. The USDC box follows the ETH box at equal value until the creator types in it.
+ * a rule. The creator pays in one token; part of it is swapped first so the strategy starts with ETH and USDC of equal value.
  */
-const SUGGESTED_SEED_ETH = "0.05";
+const SUGGESTED_SEED = { ETH: "0.002", USDC: "4" };
 
 const FIELDS: { items: { k: RuleKey; label: string; unit: string; help?: string }[] }[] = [
   {
@@ -99,7 +103,9 @@ function Inner() {
   const stale = useStale();
   const bal = useBalances();
   const allowance = useUsdcAllowance();
-  const batch = useCanBatch();
+  const zapperAllowance = useZapperAllowance();
+  const pools = useZapPools();
+  const market = useMarket();
   const { run, pendingKind } = useTx();
 
   const fromId = Number(search.get("from"));
@@ -111,8 +117,17 @@ function Inner() {
   const [advOpen, setAdvOpen] = useState(false);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
-  const [seedEth, setSeedEth] = useState(SUGGESTED_SEED_ETH);
-  const [seedUsdc, setSeedUsdc] = useState<string | null>(null);
+  const [token, setToken] = useState<PayToken>("ETH");
+  const [seedText, setSeedText] = useState(SUGGESTED_SEED.ETH);
+  const [slip, setSlip] = useState("0.5");
+  // What the swap returned, once it has happened: the two amounts the forge will take.
+  const [swapped, setSwapped] = useState<{ eth: bigint; usdc: bigint } | null>(null);
+  const [swapNote, setSwapNote] = useState<string | null>(null);
+  // The swapped tokens sit in one wallet on one chain; another account or network cannot forge with them.
+  useEffect(() => {
+    setSwapped(null);
+    setSwapNote(null);
+  }, [address, chainId]);
   const [created, setCreated] = useState<{ id: number | null; name: string; hallmark: string; piece: ReturnType<typeof pieceRulesFor> } | null>(null);
 
   // A new version starts from the old strategy's rules, once, and is forged with that strategy as its parent.
@@ -140,49 +155,75 @@ function Inner() {
     if (advErrors.length) setAdvOpen(true);
   }, [advErrors.length]);
   const busy = pendingKind !== null;
-  const forging = pendingKind === "create" || pendingKind === "approve-create";
+  const forging = pendingKind === "create" || pendingKind === "seed-swap";
   const locked = created !== null;
 
-  const seedWei = parseEth(seedEth);
-  // Until the creator types a USDC amount, it is the ETH amount at the oracle price, so the first deposit is two-sided.
-  const seedUsdcText = seedUsdc ?? (seedWei !== null && ethUsd > 0 ? String(Math.round(Number(formatEther(seedWei)) * ethUsd * 100) / 100) : "");
-  const seedRaw = parseUsdc(seedUsdcText);
-  const seedOk = seedWei !== null && seedWei > 0n && seedRaw !== null && seedRaw > 0n;
+  const isUsdc = token === "USDC";
+  const amountIn = isUsdc ? parseUsdc(seedText) : parseEth(seedText);
+  const amountOk = amountIn !== null && amountIn > 0n;
+  const balance = isUsdc ? bal.usdc : bal.eth;
+  const tooMuch = isConnected && amountOk && balance !== undefined && amountIn! > balance;
+  const bps = slippageBps(slip) ?? 50;
+  const split = useMemo(
+    () => (amountOk && market.data ? splitSeed({ mode: isUsdc ? "usdc" : "eth", amountIn: amountIn!, price: market.data.price, outside: pools.data?.outside ?? null, slipBps: bps }) : null),
+    [amountOk, amountIn, isUsdc, market.data, pools.data, bps],
+  );
   const nameOk = name.trim().length > 0;
-  const ethInvalid = seedEth.trim() !== "" && (seedWei === null || seedWei <= 0n);
-  const usdcInvalid = seedUsdcText.trim() !== "" && (seedRaw === null || seedRaw <= 0n);
-  const ethBad = isConnected && seedOk && bal.eth !== undefined && seedWei! > bal.eth;
-  const usdcBad = isConnected && seedOk && bal.usdc !== undefined && seedRaw! > bal.usdc;
-  const total = seedOk ? Number(formatEther(seedWei!)) * ethUsd + Number(formatUnits(seedRaw!, 6)) : 0;
+  const total = amountOk ? (isUsdc ? Number(formatUnits(amountIn!, 6)) : Number(formatEther(amountIn!)) * ethUsd) : 0;
   const fieldNames: Record<RuleKey, string> = { w: "band", t: "move back at", wait: "wait", max: "moves per day", floor: "safety share", keeper: "gas share", fee: "creator's cut" };
   const badRules = (Object.keys(parsed.errors) as RuleKey[]).map((k) => fieldNames[k]);
-  const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : !seedOk ? (ethInvalid || seedEth.trim() === "" ? "Enter an ETH amount." : "Enter a USDC amount.") : ethBad || usdcBad ? "Lower the deposit to what your wallet holds." : null;
-  const needApprove = seedOk && (allowance.data ?? 0n) < seedRaw!;
-  const batchKnown = batch !== undefined;
-  const needApproveStep = needApprove && batch === false;
+  const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : !amountOk ? `Enter ${isUsdc ? "a USDC" : "an ETH"} amount.` : tooMuch ? "Lower the deposit to what your wallet holds." : !swapped && !split ? (pools.isFetched ? "The pool can't swap that much at a fair price." : "Reading the pool.") : null;
+  const forgeNeedsApprove = !!swapped && (allowance.data ?? 0n) < swapped.usdc;
+  const swapNeedsApprove = isUsdc && !!split && (zapperAllowance.data ?? 0n) < split.swapIn;
 
-  const approveCall = deployment ? { address: deployment.usdc, abi: erc20Abi, functionName: "approve", args: [deployment.vault, seedRaw ?? 0n] } : null;
-
-  const doApprove = () =>
-    approveCall &&
-    run({ kind: "approve-create", chainId, calls: [approveCall], pending: "Approving USDC.", ok: "USDC approved. Now forge.", fail: "Approval failed." });
+  const doSwap = async () => {
+    if (!deployment || !split || amountIn === null) return;
+    const swapCall = {
+      address: deployment.zapper,
+      abi: zapperAbi,
+      functionName: "swapExactIn",
+      args: [isUsdc ? deployment.usdc : ZERO_ADDRESS, split.swapIn, split.minOut],
+      value: isUsdc ? undefined : split.swapIn,
+    };
+    const approveZapper = { address: deployment.usdc, abi: erc20Abi, functionName: "approve", args: [deployment.zapper, split.swapIn] };
+    const result = await run({
+      kind: "seed-swap",
+      chainId,
+      calls: swapNeedsApprove ? [approveZapper, swapCall] : [swapCall],
+      pending: swapNeedsApprove ? "Approving USDC and swapping." : "Swapping.",
+      ok: "Swapped. Now forge.",
+      fail: "The swap failed, likely because the price moved past your price protection.",
+    });
+    if (!result) return;
+    // What the swap really returned and used is in this transaction's own event.
+    const done = parseEventLogs({ abi: zapperAbi, eventName: "Swapped", logs: result.logs as never })
+      .filter((l) => l.address.toLowerCase() === deployment.zapper.toLowerCase() && l.args.account.toLowerCase() === address?.toLowerCase())
+      .pop();
+    if (!done) {
+      setSwapNote("The swap went through, but its result could not be read. Reload the page: the tokens are in your wallet.");
+      return;
+    }
+    setSwapNote(null);
+    const kept = amountIn - done.args.amountIn;
+    setSwapped(isUsdc ? { eth: done.args.amountOut, usdc: kept } : { eth: kept, usdc: done.args.amountOut });
+  };
 
   const doCreate = async () => {
-    if (!deployment || !parsed.rules || !hallmark || !piece || !seedOk) return;
+    if (!deployment || !parsed.rules || !hallmark || !piece || !swapped) return;
     const forgeCall = {
       address: deployment.vault,
       abi: vaultAbi,
       functionName: "forge",
-      args: [configTuple(parsed.rules), seedRaw!, BigInt(parent?.id ?? 0), name.trim()],
-      value: seedWei!,
+      args: [configTuple(parsed.rules), swapped.usdc, BigInt(parent?.id ?? 0), name.trim()],
+      value: swapped.eth,
     };
-    const both = needApprove && batch === true && approveCall;
+    const approveVault = { address: deployment.usdc, abi: erc20Abi, functionName: "approve", args: [deployment.vault, swapped.usdc] };
     const nm = name.trim();
     const result = await run({
       kind: "create",
       chainId,
-      calls: both ? [approveCall, forgeCall] : [forgeCall],
-      pending: both ? "Approving and forging." : "Forging.",
+      calls: forgeNeedsApprove ? [approveVault, forgeCall] : [forgeCall],
+      pending: forgeNeedsApprove ? "Approving USDC and forging." : "Forging.",
       ok: `${displayName(nm)} is live.`,
       fail: "Forging failed.",
     });
@@ -201,18 +242,22 @@ function Inner() {
     setAdvOpen(false);
     setName("");
     setNameTouched(false);
-    setSeedEth(SUGGESTED_SEED_ETH);
-    setSeedUsdc(null);
+    setToken("ETH");
+    setSeedText(SUGGESTED_SEED.ETH);
+    setSwapped(null);
     setForm(formFromConfig(PRESETS.balanced.config));
     router.replace("/create");
   };
 
-  const maxEth = () => {
-    if (bal.eth === undefined || bal.usdc === undefined || !(ethUsd > 0)) return;
-    const byEth = Number(formatEther(bal.eth > GAS_RESERVE_WEI ? bal.eth - GAS_RESERVE_WEI : 0n));
-    const byUsdc = Number(formatUnits(bal.usdc, 6)) / ethUsd;
-    setSeedEth(String(Math.floor(Math.min(byEth, byUsdc) * 10_000) / 10_000));
-    setSeedUsdc(null);
+  const maxAmount = () => {
+    if (balance === undefined) return;
+    if (isUsdc) return setSeedText(formatUnits(balance, 6));
+    setSeedText(trim(Number(formatEther(balance > GAS_RESERVE_WEI ? balance - GAS_RESERVE_WEI : 0n))));
+  };
+
+  const pickToken = (t: PayToken) => {
+    setToken(t);
+    setSeedText(SUGGESTED_SEED[t]);
   };
 
   // Once forged, the new strategy's label carries its id, and a copy says so.
@@ -230,9 +275,8 @@ function Inner() {
   else if (!isConnected) cta = <button className="btn primary block" onClick={() => connect({ connector: connectors[0] })}>Connect wallet</button>;
   else if (wrongChain) cta = <button className="btn primary block" onClick={() => switchChain({ chainId: defaultChainId })}>Switch to {chainById(defaultChainId)?.name}</button>;
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
-  else if (needApprove && !batchKnown) cta = <button className="btn primary block" disabled>Forge</button>;
-  else if (needApproveStep) cta = <button className="btn primary block" disabled={!!reason} onClick={() => void doApprove()}>Approve USDC</button>;
-  else cta = <button className="btn primary block" disabled={!!reason} onClick={() => void doCreate()}>{parent ? "Forge new version" : "Forge"}</button>;
+  else if (!swapped) cta = <button className="btn primary block" disabled={!!reason} onClick={() => void doSwap()}>Swap and continue</button>;
+  else cta = <button className="btn primary block" disabled={!parsed.rules || !nameOk} onClick={() => void doCreate()}>{parent ? "Forge new version" : "Forge"}</button>;
 
   const summary = parsed.rules
     ? [
@@ -317,35 +361,30 @@ function Inner() {
                 <div style={{ marginTop: "var(--s3)" }}>
                   <Field id="nm" label="Name" value={name} onChange={(v) => { setName(v); }} onBlur={() => setNameTouched(true)} unit="" text placeholder="For example Tight ETH" err={nameTouched && !nameOk ? "Name your strategy." : undefined} />
                 </div>
-                <div className={`tokin${ethBad || ethInvalid ? " bad" : ""}`} style={{ marginTop: "var(--s2)" }}>
-                  <div className="tr">
-                    <input aria-label="ETH to deposit" aria-describedby={ethBad || ethInvalid ? "eth-msg" : undefined} inputMode="decimal" autoComplete="off" value={seedEth} onChange={(e) => { setSeedEth(e.target.value); }} />
-                    <span className="chip">{ETH_ICON}ETH</span>
-                  </div>
-                  <div className="br">
-                    <span className="note">{seedWei !== null && ethUsd > 0 ? usd(Number(formatEther(seedWei)) * ethUsd) : "$0"}</span>
-                    {isConnected ? (
-                      <span className="note">
-                        Balance <span className="nn">{bal.eth !== undefined ? Number(formatEther(bal.eth)).toFixed(4) : "…"}</span>{" "}
-                        <button className="link note" onClick={maxEth}>Max</button>
-                      </span>
-                    ) : null}
-                  </div>
+                <div style={{ marginTop: "var(--s2)" }}>
+                  <PriceProtection slip={slip} setSlip={setSlip} />
                 </div>
-                {ethBad || ethInvalid ? <p className="msg" id="eth-msg" aria-live="polite" style={{ marginTop: "var(--s1)" }}>{ethInvalid ? "Enter an ETH amount." : "More ETH than your wallet holds."}</p> : null}
-                <div className="plus" aria-hidden="true">+</div>
-                <div className={`tokin${usdcBad || usdcInvalid ? " bad" : ""}`}>
-                  <div className="tr">
-                    <input aria-label="USDC to deposit" aria-describedby={usdcBad || usdcInvalid ? "usdc-msg" : undefined} inputMode="decimal" autoComplete="off" value={seedUsdcText} onChange={(e) => setSeedUsdc(e.target.value)} />
-                    <span className="chip">{USDC_ICON}USDC</span>
-                  </div>
-                  <div className="br">
-                    <span className="note">{seedRaw !== null ? usd(Number(formatUnits(seedRaw, 6))) : "$0"}</span>
-                    {isConnected ? <span className="note">Balance <span className="nn">{bal.usdc !== undefined ? num(Number(formatUnits(bal.usdc, 6)), 2) : "…"}</span></span> : null}
-                  </div>
-                </div>
-                {usdcBad || usdcInvalid ? <p className="msg" id="usdc-msg" aria-live="polite" style={{ marginTop: "var(--s1)" }}>{usdcInvalid ? "Enter a USDC amount." : "More USDC than your wallet holds."}</p> : null}
+                <TokenField
+                  id="seed"
+                  token={token}
+                  onToken={pickToken}
+                  value={seedText}
+                  onChange={setSeedText}
+                  bad={tooMuch}
+                  describedBy={tooMuch ? "seed-msg" : undefined}
+                  balance={isConnected ? (balance === undefined ? "…" : isUsdc ? num(Number(formatUnits(balance, 6)), 2) : Number(formatEther(balance)).toFixed(4)) : null}
+                  onMax={maxAmount}
+                  maxDisabled={balance === undefined || !!swapped}
+                  locked={!!swapped}
+                />
+                {swapNote ? <p className="msg" role="alert" style={{ marginTop: "var(--s1)" }}>{swapNote}</p> : null}
+                {tooMuch ? <p className="msg" id="seed-msg" aria-live="polite" style={{ marginTop: "var(--s1)" }}>More {token} than your wallet holds.</p> : null}
                 <div className="sumrows">
+                  {swapped ? (
+                    <div className="sumrow"><span>You forge with</span><span><M>{`${trim(Number(formatEther(swapped.eth)))} ETH + ${num(Number(formatUnits(swapped.usdc, 6)), 2)} USDC`}</M></span></div>
+                  ) : split ? (
+                    <div className="sumrow"><span>You forge with about</span><span><M>{`${trim(split.eth / 1e18)} ETH + ${num(split.usdc / 1e6, 2)} USDC`}</M></span></div>
+                  ) : null}
                   <div className="sumrow total"><span>Total you put in</span><span><M>{usd(total)}</M></span></div>
                 </div>
                 <ul className="forgesum">
@@ -356,11 +395,14 @@ function Inner() {
                   </li>
                 </ul>
                 <p className="note" style={{ margin: "var(--s2) 0 var(--s1)" }}>Can&apos;t be changed after forging.</p>
-                {isConnected && !wrongChain && !stale && batchKnown && needApprove ? (
-                  batch ? <p className="note" style={{ marginBottom: "var(--s1)" }}>One confirmation: approve and forge.</p> : <p className="steps2"><span aria-current={needApproveStep ? "step" : undefined}>1. Approve USDC</span><span aria-current={needApproveStep ? undefined : "step"}>2. Forge</span></p>
+                {isConnected && !wrongChain && !stale ? (
+                  <p className="steps2">
+                    <span aria-current={swapped ? undefined : "step"}>1. Swap</span>
+                    <span aria-current={swapped ? "step" : undefined}>2. Forge</span>
+                  </p>
                 ) : null}
                 {cta}
-                {reason && isConnected && !wrongChain && !stale ? <p className="note" style={{ marginTop: "var(--s1)" }}>{reason}</p> : null}
+                {reason && !swapped && isConnected && !wrongChain && !stale ? <p className="note" style={{ marginTop: "var(--s1)" }}>{reason}</p> : null}
               </>
             )}
           </aside>

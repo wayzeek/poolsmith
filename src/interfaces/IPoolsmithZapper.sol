@@ -48,6 +48,13 @@ interface IPoolsmithZapper {
         uint256 outsideIn
     );
 
+    /// @notice A plain swap through the outside pool happened
+    /// @param account Caller, who received the output
+    /// @param zeroForOne Direction (true sells ETH for USDC)
+    /// @param amountIn Input actually swapped
+    /// @param amountOut Output sent to the caller
+    event Swapped(address indexed account, bool zeroForOne, uint256 amountIn, uint256 amountOut);
+
     /*//////////////////////////////////////////////////////////////
                                 ERRORS
     //////////////////////////////////////////////////////////////*/
@@ -62,6 +69,10 @@ interface IPoolsmithZapper {
     error PoolsmithZapper_LimitOutsideBand();
     /// @notice A native ETH transfer failed
     error PoolsmithZapper_EthTransferFailed();
+    /// @notice A swap returned less than the caller's minimum
+    /// @param amountOut Output the swap produced
+    /// @param minOut Minimum the caller asked for
+    error PoolsmithZapper_InsufficientOutput(uint256 amountOut, uint256 minOut);
 
     /*//////////////////////////////////////////////////////////////
                                VARIABLES
@@ -99,4 +110,18 @@ interface IPoolsmithZapper {
         bytes calldata _signature,
         Route calldata _route
     ) external;
+
+    /// @notice Swaps an exact amount of one token for the other through the outside pool only, and sends the output to
+    ///         the caller. Lets a caller turn one token into a mix before calling a function that must come from them
+    ///         directly (such as forging a strategy). Input an exhausted price range leaves unswapped is refunded. Anything else the zapper holds (a donation, say) is
+    ///         unowned and goes to the caller too
+    /// @param _tokenIn The token to sell: address(0) for ETH (send it as msg.value) or USDC
+    /// @param _amountIn Input to swap
+    /// @param _minOut Least output to accept, else the call reverts. The swap has no price limit of its own, so this is
+    ///        the only protection: 0 accepts any price
+    /// @return _amountOut Output sent to the caller
+    function swapExactIn(address _tokenIn, uint256 _amountIn, uint256 _minOut)
+        external
+        payable
+        returns (uint256 _amountOut);
 }
