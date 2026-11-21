@@ -1,8 +1,9 @@
-import { getAbiItem, parseAbi, type Address, type PublicClient } from "viem";
+import { getAbiItem, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { keccak256, encodeAbiParameters, concatHex, pad, toHex } from "viem";
-import { hookAbi, vaultAbi } from "@poolsmith/abi";
+import { hookAbi, vaultAbi, zapperAbi } from "@poolsmith/abi";
 import type { Deployment } from "./chains";
 import type { AccountData, StrategyData } from "./types.ts";
+import type { ZapPools } from "./zap.ts";
 
 export async function loadStrategy(client: PublicClient, d: Deployment, id: number): Promise<StrategyData> {
   const s = await client.readContract({ address: d.vault, abi: vaultAbi, functionName: "getStrategy", args: [BigInt(id)] });
@@ -63,22 +64,65 @@ export async function loadFees(client: PublicClient, d: Deployment): Promise<{ s
   }
 }
 
-const managerAbi = parseAbi(["function extsload(bytes32 slot) view returns (bytes32)"]);
+const managerAbi = parseAbi([
+  "function extsload(bytes32 slot) view returns (bytes32)",
+  "function extsload(bytes32 startSlot, uint256 nSlots) view returns (bytes32[])",
+]);
+
+type PoolKeyData = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
+
+/** The slot a v4 pool's state starts at in the PoolManager's storage (slot 6 holds the pools mapping). */
+function poolStateSlot(key: PoolKeyData): Hex {
+  const poolId = keccak256(
+    encodeAbiParameters(
+      [{ type: "address" }, { type: "address" }, { type: "uint24" }, { type: "int24" }, { type: "address" }],
+      [key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks],
+    ),
+  );
+  return keccak256(concatHex([poolId, pad(toHex(6), { size: 32 })]));
+}
 
 /** The pool's current sqrt price, read from the PoolManager's storage (slot 6 holds the pools mapping). Null if unreadable. */
 export async function loadPoolSqrtPrice(client: PublicClient, d: Deployment): Promise<bigint | null> {
   try {
     const key = await client.readContract({ address: d.vault, abi: vaultAbi, functionName: "poolKey" });
-    const poolId = keccak256(
-      encodeAbiParameters(
-        [{ type: "address" }, { type: "address" }, { type: "uint24" }, { type: "int24" }, { type: "address" }],
-        [key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks],
-      ),
-    );
-    const slot = keccak256(concatHex([poolId, pad(toHex(6), { size: 32 })]));
-    const raw = await client.readContract({ address: d.poolManager, abi: managerAbi, functionName: "extsload", args: [slot] });
-    const sqrt = BigInt(raw) & ((1n << 160n) - 1n);
+    const raw = await client.readContract({ address: d.poolManager, abi: managerAbi, functionName: "extsload", args: [poolStateSlot(key)] });
+    const sqrt = BigInt(raw as Hex) & ((1n << 160n) - 1n);
     return sqrt > 0n ? sqrt : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A pool's sqrt price and the liquidity active at it, as plain numbers; null when the pool is not initialised or unreadable. */
+async function loadPoolState(client: PublicClient, d: Deployment, key: PoolKeyData): Promise<{ sqrt: number; liquidity: number } | null> {
+  try {
+    // Slot 0 packs the price; the active liquidity is the fourth slot of the pool's state.
+    const words = (await client.readContract({
+      address: d.poolManager,
+      abi: managerAbi,
+      functionName: "extsload",
+      args: [poolStateSlot(key), 4n] as never,
+    })) as readonly Hex[];
+    const sqrtX96 = BigInt(words[0]) & ((1n << 160n) - 1n);
+    if (sqrtX96 === 0n) return null;
+    return { sqrt: Number(sqrtX96) / 2 ** 96, liquidity: Number(BigInt(words[3]) & ((1n << 128n) - 1n)) };
+  } catch {
+    return null;
+  }
+}
+
+/** Both pools a single-token deposit swaps through, and the fee the Poolsmith hook charges now. Null when Poolsmith's own pool or the fee cannot be read. */
+export async function loadZapPools(client: PublicClient, d: Deployment): Promise<ZapPools | null> {
+  try {
+    const [inKey, outKey, fees] = await Promise.all([
+      client.readContract({ address: d.vault, abi: vaultAbi, functionName: "poolKey" }),
+      client.readContract({ address: d.zapper, abi: zapperAbi, functionName: "outsideKey" }),
+      loadFees(client, d),
+    ]);
+    const [inPool, outside] = await Promise.all([loadPoolState(client, d, inKey), loadPoolState(client, d, outKey)]);
+    if (!inPool || !fees) return null;
+    return { inPool, fees, outside: outside ? { ...outside, fee: Number(outKey.fee) } : null };
   } catch {
     return null;
   }

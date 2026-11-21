@@ -2,71 +2,23 @@
 
 import { useState } from "react";
 import { erc20Abi, formatEther, formatUnits } from "viem";
-import { useConnect, useSwitchChain } from "wagmi";
 import { useWallet } from "@/lib/wallet";
 import { vaultAbi } from "@poolsmith/abi";
 import { ETH_ICON, M, USDC_ICON } from "../ui";
 import { useStale } from "../Shell";
 import { AUDIT, num, trim, usd } from "@/lib/copy";
-import { chainById, defaultChainId } from "@/lib/chains";
-import { fmtPct, fmtSignedPct } from "@/lib/format";
 import { estimateExit } from "@/lib/exit";
 import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, usePositions, useUsdcAllowance, useAccountIn } from "@/lib/hooks";
 import { parseEth } from "@/lib/amounts";
-import { ORACLE_DEVIATION } from "@/lib/pushed";
 import { ROYALTY_GRACE_AGE } from "@/lib/oracle";
 import { strategyAssets } from "@/lib/liquidity";
 import { maxDepositWei, quoteDeposit, withdrawPreview } from "@/lib/position";
 import { minusBps, slippageBps } from "@/lib/slippage";
 import { useTx } from "@/lib/tx-provider";
 import type { StrategyView } from "@/lib/stats";
-
-function PriceProtection({ slip, setSlip }: { slip: string; setSlip: (v: string) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <div className="setrow">
-        <span className="note">Price protection {slip}%</span>
-        <button className="link note" onClick={() => setOpen((o) => !o)}>
-          {open ? "Done" : "Change"}
-        </button>
-      </div>
-      {open ? (
-        <div className="slipbox">
-          <div className="shares">
-            {/* The prototype's three presets: small steps, since one rebalance or a few swaps move the mix by about that much. The lib accepts 0.1% to 50%. */}
-            {["0.1", "0.5", "1"].map((v) => (
-              <button key={v} onClick={() => setSlip(v)} aria-pressed={slip === v}>
-                {v}%
-              </button>
-            ))}
-          </div>
-          <p className="note" style={{ marginTop: "var(--s1)" }}>
-            Cancels the transaction if ETH moves more than this first.
-          </p>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-function usePrimary() {
-  const { isConnected } = useWallet();
-  const { wrongChain } = useDeployment();
-  const { connect, connectors } = useConnect();
-  const { switchChain } = useSwitchChain();
-  const connectBtn = (
-    <button className="btn primary block" onClick={() => connect({ connector: connectors[0] })}>
-      Connect wallet
-    </button>
-  );
-  const switchBtn = (
-    <button className="btn primary block" onClick={() => switchChain({ chainId: defaultChainId })}>
-      Switch to {chainById(defaultChainId)?.name}
-    </button>
-  );
-  return { isConnected, wrongChain, connectBtn, switchBtn };
-}
+import type { PayWith } from "@/lib/zap";
+import { PriceProtection, PushedNote, usePrimary } from "./panel-parts";
+import { SingleDeposit } from "./ZapDeposit";
 
 export function ActionPanel({ view, initialTab }: { view: StrategyView; initialTab: "deposit" | "withdraw" }) {
   const [tab, setTab] = useState(initialTab);
@@ -105,16 +57,36 @@ export function ActionPanel({ view, initialTab }: { view: StrategyView; initialT
   return <DepositTab view={view} tabs={tabs} />;
 }
 
-function PushedNote({ gap }: { gap: number | null | undefined }) {
-  if (gap === null || gap === undefined) return null;
+const PAY_OPTIONS: { id: PayWith; label: string }[] = [
+  { id: "both", label: "ETH and USDC" },
+  { id: "usdc", label: "USDC only" },
+  { id: "eth", label: "ETH only" },
+];
+
+/** Which tokens the person pays with. Paying with one token swaps part of it first; the amount typed is the most spent. */
+function PayWithPicker({ pay, setPay }: { pay: PayWith; setPay: (p: PayWith) => void }) {
   return (
-    <p className="msg" role="alert" style={{ marginBottom: "var(--s2)" }}>
-      Paused: the pool price is {fmtSignedPct(gap * 100)} off the oracle (over {fmtPct(ORACLE_DEVIATION * 100)}). It should settle in a few blocks.
-    </p>
+    <div className="field" style={{ marginBottom: "var(--s2)" }}>
+      <span className="lbl">Pay with</span>
+      <div className="shares" role="group" aria-label="Pay with">
+        {PAY_OPTIONS.map((o) => (
+          <button key={o.id} onClick={() => setPay(o.id)} aria-pressed={pay === o.id}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
 function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode }) {
+  const [pay, setPay] = useState<PayWith>("both");
+  const picker = <PayWithPicker pay={pay} setPay={setPay} />;
+  if (pay === "both") return <PairDeposit view={view} tabs={tabs} picker={picker} />;
+  return <SingleDeposit view={view} tabs={tabs} picker={picker} mode={pay} />;
+}
+
+function PairDeposit({ view, tabs, picker }: { view: StrategyView; tabs: React.ReactNode; picker: React.ReactNode }) {
   const s = view.strategy;
   const { deployment, chainId } = useDeployment();
   const { isConnected, wrongChain, connectBtn, switchBtn } = usePrimary();
@@ -191,6 +163,7 @@ function DepositTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode 
   return (
     <>
       {tabs}
+      {picker}
       <PriceProtection slip={slip} setSlip={setSlip} />
       <div className={`tokin${ethBad ? " bad" : ""}`}>
         <div className="tr">

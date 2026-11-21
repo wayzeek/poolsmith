@@ -17,7 +17,8 @@ interface IPoolsmithZapper {
 
     /// @notice How a swap is split, computed off-chain from quotes
     /// @param inPoolAmount Input swapped through the Poolsmith pool
-    /// @param inPoolLimit Price limit of the Poolsmith leg; checked on-chain against the no-arbitrage band edge
+    /// @param inPoolLimit Price limit of the Poolsmith leg; moved on-chain to the no-arbitrage band edge when it lies
+    ///        beyond it (0 for the edge itself). Input the leg leaves unswapped goes through the outside pool
     /// @param outsideAmount Input swapped through the outside pool (deposits only; a withdrawal swaps the remainder)
     /// @param outsideLimit Price limit of the outside leg (0 for none; the signed minimums bound the outcome)
     struct Route {
@@ -57,7 +58,7 @@ interface IPoolsmithZapper {
     error PoolsmithZapper_InvalidOutsidePool();
     /// @notice The input token is neither ETH nor USDC, or the amounts do not add up
     error PoolsmithZapper_InvalidInput();
-    /// @notice The Poolsmith leg's price limit lies beyond the no-arbitrage band, or the oracle is stale
+    /// @notice The Poolsmith leg needs the oracle to place the band edge and the oracle has no fresh reading
     error PoolsmithZapper_LimitOutsideBand();
     /// @notice A native ETH transfer failed
     error PoolsmithZapper_EthTransferFailed();

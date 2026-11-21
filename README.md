@@ -106,6 +106,8 @@ The three demo strategies are forged by anvil accounts 2, 3 and 4 (Active ETH, B
 
 To deploy on Unichain Sepolia, `script/Deploy.s.sol` takes a keystore account: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`.
 
+Paying with one token needs an outside ETH/USDC pool priced at the oracle. `script/DeployOutsidePool.s.sol` creates Poolsmith's own plain pool at the Chainlink price, seeds it with wide liquidity (20 USDC and the matching ETH by default, `SEED_USDC` to change it) and deploys a zapper pinned to it, rewriting the `zapper` address in `deployments/unichain-sepolia.json` on a broadcast only. Run it the same way as the deploy script, without `--broadcast` first. `app/scripts/zap-fork-check.ts` runs a USDC-only and an ETH-only deposit against an anvil fork of the chain.
+
 ## Partner integrations
 
 No partner integrations.

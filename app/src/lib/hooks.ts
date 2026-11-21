@@ -16,6 +16,7 @@ import {
   loadPoolSqrtPrice,
   loadFeedUpdatedAt,
   loadPricesAt,
+  loadZapPools,
 } from "./chain-data";
 import { priceFromX96, sqrtFromPriceX96 } from "./liquidity.ts";
 import { looksPushed } from "./pushed.ts";
@@ -210,6 +211,20 @@ export function usePositions(address: Address | undefined) {
   });
 }
 
+/** How much USDC the zapper may already pull from the wallet. */
+export function useZapperAllowance() {
+  const { address } = useWallet();
+  const { deployment, chainId } = useDeployment();
+  return useReadContract({
+    address: deployment?.usdc,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: address && deployment ? [address, deployment.zapper] : undefined,
+    chainId,
+    query: { enabled: !!address && !!deployment, refetchInterval: 15_000 },
+  });
+}
+
 /** The connected wallet's ETH and USDC balances on the app's chain, in raw units. */
 export function useBalances() {
   const { address } = useWallet();
@@ -224,6 +239,17 @@ export function useBalances() {
     query: { enabled: !!address && !!deployment, refetchInterval: 15_000 },
   });
   return { eth: eth.data?.value, usdc: usdc.data as bigint | undefined };
+}
+
+/** The two pools a single-token deposit swaps through, with the fee the hook charges now. Null data when unreadable. */
+export function useZapPools() {
+  const ctx = useCtx();
+  return useQuery({
+    queryKey: ["zapPools", ctx?.chainId],
+    enabled: !!ctx,
+    refetchInterval: 15_000,
+    queryFn: () => loadZapPools(ctx!.client, ctx!.deployment),
+  });
 }
 
 /** How much USDC the vault may already pull from the wallet. */
