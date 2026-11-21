@@ -135,7 +135,7 @@ export function How() {
               {ethUsd > 0 && data ? (
                 <div className="visual">
                   <BandPicture prices={data.data.oracle.map((v) => v / 1e8)} today={ethUsd} halfWidth={a.halfWidth} width={560} />
-                  <p className="note">Active ETH&apos;s band, {bandLabel(a.halfWidth)}, against the replayed weeks.</p>
+                  <p className="note">Active ETH&apos;s band, {bandLabel(a.halfWidth)}, against the backtest weeks.</p>
                 </div>
               ) : null}
               <div className="rows">
@@ -164,17 +164,17 @@ export function How() {
                   ))}
                 </tbody>
               </table>
-              <p className="note">Each band against just holding, before fees, with the band left where it was. A 2.4% move is about one typical day for ETH, measured over the 30 days before the replay. Narrow bands fall behind faster and earn more fees to make up for it.</p>
+              <p className="note">Each band against just holding, before fees, with the band left where it was. A 2.4% move is about one typical day for ETH, measured over the 30 days before the backtest. Narrow bands fall behind faster and earn more fees to make up for it.</p>
             </section>
 
             <section id="result">
               <h2>Did it work?</h2>
-              <p>Compare what you have with what you would have had by simply holding. {rp ? `Here is $1,000 put into Active ETH on ${fmtDay(rp.times[0])}, replayed on real prices.` : ""}</p>
+              <p>Compare what you have with what you would have had by simply holding. {rp ? `Here is $1,000 put into Active ETH on ${fmtDay(rp.times[0])}, backtested on real prices.` : ""}</p>
               {ex && rp ? (
                 <div className="visual">
                   <DotChart {...ex} name="Strategy" width={560} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
                   <ReplayWeeks replay={rp} />
-                  <p className="note">Replay of {week} on mainnet prices and trades, scaled to Poolsmith&apos;s size. It is a model, not live results: arbitrage may be counted twice, Chainlink&apos;s price can lag by up to 0.5%, and the gas for moving a band leaves out the layer-1 fee.</p>
+                  <p className="note">Backtest over {week} on mainnet prices and trades, scaled to Poolsmith&apos;s size. It is a model, not live results: arbitrage may be counted twice, Chainlink&apos;s price can lag by up to 0.5%, and the gas for moving a band leaves out the layer-1 fee.</p>
                 </div>
               ) : null}
             </section>
@@ -189,7 +189,7 @@ export function How() {
                   You can.{" "}
                   {rp ? (
                     <>
-                      Active ETH finished <Signed value={rp.resultPct} /> against holding in the replay.
+                      Active ETH finished <Signed value={rp.resultPct} /> against holding in the backtest.
                     </>
                   ) : null}
                 </Row>

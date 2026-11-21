@@ -10,6 +10,7 @@ import { useRegistry } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
 import { Portrait, StageCanvas } from "./art";
 import { BadgeRow } from "./Badges";
+import { Tip } from "./Tip";
 import { strategyBadges } from "@/lib/badges";
 import { sgn } from "@/lib/copy";
 
@@ -253,17 +254,25 @@ export const ETH_ICON = <TokenIcon token="ETH" />;
 export const USDC_ICON = <TokenIcon token="USDC" />;
 
 /*
- * Network marks on an 8 by 8 pixel grid. Unichain's mark uses its brand pink (#f50db4), the same kind of recognisability
- * exception as USDC's blue: a network is found by its colour. The local anvil gets a neutral ink mark.
+ * Network marks. Unichain is its official icon from the Unichain brand kit (unichain.org/brand-kit), drawn as-is in its
+ * brand colour #f50db4, so the network is recognisable. The local anvil and the wrong-network warning are 8 by 8 pixel
+ * marks in ink.
  */
-const MARK_COLOURS: Record<string, string> = { "#": "#0b0c10", g: "#8b8d97", p: "#f50db4", w: "#ffffff" };
+const UNICHAIN_ICON =
+  "M244.729 119.679C178.601 119.679 125.051 66.0743 125.051 0H120.408V119.679H0.729492V124.321C66.8578 124.321 120.408 177.926 120.408 244H125.051V124.321H244.729V119.679Z";
+const MARK_COLOURS: Record<string, string> = { "#": "#0b0c10", g: "#8b8d97" };
 const MARKS: Record<string, string[]> = {
-  unichain: ["..pppp..", ".pppppp.", "pwppppwp", "pwppppwp", "pwppppwp", "ppwwwwpp", ".pppppp.", "..pppp.."],
   local: ["..####..", ".######.", "########", "###gg###", "###gg###", "########", ".######.", "..####.."],
   warning: ["...##...", "..####..", "..##g#..", ".###g##.", ".###g##.", "########", "###gg###", "########"],
 };
 export function ChainMark({ chainId, warning = false, size = 16 }: { chainId?: number; warning?: boolean; size?: number }) {
-  const grid = warning ? MARKS.warning : chainId === 1301 ? MARKS.unichain : MARKS.local;
+  if (!warning && chainId === 1301)
+    return (
+      <svg className="tok" width={size} height={size} viewBox="0.729 0 244 244" aria-hidden="true">
+        <path d={UNICHAIN_ICON} fill="#f50db4" />
+      </svg>
+    );
+  const grid = warning ? MARKS.warning : MARKS.local;
   return (
     <svg className="tok" width={size} height={size} viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true">
       {grid.flatMap((row, y) => [...row].map((c, x) => (MARK_COLOURS[c] ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={MARK_COLOURS[c]} /> : null)))}
@@ -327,3 +336,15 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
   );
 }
 
+/**
+ * Marks a figure that comes from a backtest rather than the strategy's own record, saying how long the backtest ran.
+ * `block` sits it under a stat.
+ */
+export function BacktestTag({ weeks, block = false }: { weeks: number; block?: boolean }) {
+  const span = weeks > 0 ? `${weeks}-week` : "";
+  return (
+    <Tip focusable={block} text={`What these exact rules would have done over the past ${weeks > 0 ? `${weeks} weeks` : "weeks"} of real ETH prices and trades. The strategy is too new to have a record of its own yet.`}>
+      <span className={block ? "sub" : "inl"}>{span ? `${span} backtest` : "backtest"}</span>
+    </Tip>
+  );
+}

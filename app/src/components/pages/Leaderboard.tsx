@@ -7,7 +7,7 @@ import { Hallmark, Portrait } from "../art";
 import { RankRows } from "../RankRows";
 import { Emblem } from "../Badges";
 import { smithBadges } from "@/lib/badges";
-import { CreatorCell, Signed, StrategyName, Loading, LoadError, M, StateBlock } from "../ui";
+import { BacktestTag, CreatorCell, Signed, StrategyName, Loading, LoadError, M, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { weeksText } from "@/lib/meta";
@@ -75,7 +75,7 @@ export function Leaderboard() {
                   <td className="r"><Signed value={shownChange(v, rp)?.pct ?? null} /></td>
                   <td className="r">
                     <Signed value={res?.pct ?? null} />
-                    {res?.source === "replay" ? <span className="inl">replay</span> : null}
+                    {res?.source === "replay" ? <BacktestTag weeks={rp?.weeks.length ?? 0} /> : null}
                   </td>
                   <td className="r"><M>{`${v.strategy.config.royaltyE6 / 10_000}%`}</M></td>
                 </tr>

@@ -8,13 +8,15 @@ import { useId, useState, type ReactNode } from "react";
  * hides it. `focusable` makes the mark itself a tab stop; leave it off in dense table rows (the text is still the
  * description) and when the child is already a button or link (its own focus shows the tip).
  */
-export function Tip({ text, children, focusable = false }: { text: string; children: ReactNode; focusable?: boolean }) {
+export function Tip({ text, children, focusable = false, className = "", label }: { text: string; children: ReactNode; focusable?: boolean; className?: string; /** Names a mark that has no text of its own, such as a canvas. */ label?: string }) {
   const id = useId();
   const [hidden, setHidden] = useState(false);
   return (
     <span
-      className={`tip${hidden ? " tiphide" : ""}`}
+      className={`tip${className ? ` ${className}` : ""}${hidden ? " tiphide" : ""}`}
       tabIndex={focusable ? 0 : undefined}
+      role={label ? "img" : undefined}
+      aria-label={label}
       aria-describedby={id}
       onKeyDown={(e) => e.key === "Escape" && setHidden(true)}
       onMouseLeave={() => setHidden(false)}

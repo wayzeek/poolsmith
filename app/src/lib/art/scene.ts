@@ -16,14 +16,14 @@ const BLADE: PieceRules = { seed: "how-it-works-blade", widthPct: 2, floorPct: 1
 const { STEEL, BONE, IRON, WOOD, WOOD_DARK: WOD, STONE: STN, STONE_LIGHT: STL, STONE_DARK: STD, WATER } = C;
 const INK = 0;
 const GREY = 3;
-const BLUE = 6;
+const ACCENT = 6;
 const PALE = 8;
 /** The waterline of the trough: a falling coin lands here. */
 const SURFACE = GY - 12;
 
 /** A coin 6 pixels across: ETH is ink with a grey mark, USDC is blue with a paper mark. */
 function coin(b: Buf, x: number, y: number, kind: "eth" | "usdc") {
-  const body = kind === "eth" ? INK : BLUE;
+  const body = kind === "eth" ? INK : C.USDC;
   b.rect(x + 1, y, 4, 1, body);
   b.rect(x, y + 1, 6, 4, body);
   b.rect(x + 1, y + 5, 4, 1, body);
@@ -38,7 +38,7 @@ function coin(b: Buf, x: number, y: number, kind: "eth" | "usdc") {
 /** A flat coin seen from the side, 8 wide and 2 tall, for the stacks on the scale's pans. */
 function disc(b: Buf, x: number, y: number, colour: number) {
   b.rect(x + 1, y, 6, 1, colour);
-  b.rect(x, y + 1, 8, 1, colour === BLUE ? 7 : 1);
+  b.rect(x, y + 1, 8, 1, colour === ACCENT ? 7 : 1);
 }
 
 type Drop = { x: number; y: number; ripple: number };
@@ -132,7 +132,7 @@ export class HowScene {
     this.drops.forEach((d) => {
       if (d.ripple > 0) b.rect(d.x - 1, SURFACE + 1, 5, 1, PALE);
       else {
-        b.rect(d.x, d.y, 3, 3, BLUE);
+        b.rect(d.x, d.y, 3, 3, ACCENT);
         b.set(d.x + 1, d.y + 1, PALE);
       }
     });
@@ -155,7 +155,7 @@ export class HowScene {
       b.rect(x - 11, y + 10, 22, 2, STEEL);
       for (let i = 0; i < stack; i++) disc(b, x - 4, y + 8 - i * 2, colour);
     };
-    pan(lx, ly, this.ahead && !this.inPurse ? 4 : 3, BLUE);
+    pan(lx, ly, this.ahead && !this.inPurse ? 4 : 3, ACCENT);
     pan(rx, ry, this.ahead ? 3 : 4, GREY);
 
     // the smith's purse: it only ever gains a coin when you are ahead

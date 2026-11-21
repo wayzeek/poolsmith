@@ -2,9 +2,9 @@
 :root{
   --paper:#fafaf7; --ink:#0b0c10; --muted:#555761; --faint:#6b6d78; --grey:#b9bac2;
   --line:rgba(11,12,16,.14); --line-strong:rgba(11,12,16,.5); --wash:rgba(11,12,16,.04);
-  --accent:#2338d9; --accent-dark:#1b2cae;
-  /* State colours, for the text of signed results only (never a fill, background or pill). Blue stays the action colour.
-     Contrast on paper #fafaf7: up #1c7048 5.8:1, down #b4322a 5.85:1 (ink is 18.7:1, blue 7.6:1), and the same relative
+  --accent:#2338d9;
+  /* State colours, for the text of signed results only (never a fill, background or pill). Ink does the work; blue ink #2338d9 (the forge's flame) is a light accent: the strategy line in charts, the current page, link hovers, rank gear. Buttons stay ink. Brand marks (USDC, Unichain) keep their own colours.
+     Contrast on paper #fafaf7: up #1c7048 5.8:1, down #b4322a 5.85:1 (ink is 18.7:1), and the same relative
      luminance (0.123 and 0.122), so neither outweighs the other. Calmer than the usual neon, and the sign always shows. */
   --up:#1c7048; --down:#b4322a;
   --s1:8px; --s2:16px; --s3:24px; --s4:40px; --s5:64px; --s6:104px;
@@ -42,19 +42,19 @@ b,strong{font-weight:500}
 
 /* buttons: one primary, one quiet */
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 var(--s3);border:1px solid transparent;border-radius:2px;background:transparent;cursor:pointer;text-decoration:none;font-weight:500;font-size:15px;line-height:20px;transition:background-color .15s,border-color .15s,transform .05s}
-.btn.primary{background:var(--accent);color:#fff}
-.btn.primary:hover{background:var(--accent-dark)}
-.btn.primary:active{background:#141f86;transform:translateY(1px)}
+.btn.primary{background:var(--ink);color:var(--paper)}
+.btn.primary:hover{background:#2e303a}
+.btn.primary:active{background:#000;transform:translateY(1px)}
 .btn.quiet{border-color:var(--line-strong);color:var(--ink);font-weight:400}
 .btn.quiet:hover{background:var(--wash);border-color:var(--ink)}
 .btn.quiet:active{background:rgba(11,12,16,.1)}
 .btn[disabled]{opacity:.4;cursor:not-allowed;transform:none}
-.btn.primary[disabled]:hover{background:var(--accent)}
+.btn.primary[disabled]:hover{background:var(--ink)}
 .btn.quiet[disabled]:hover{background:transparent;border-color:var(--line-strong)}
 .btn.block{width:100%}
 .btn.sm{min-height:36px;padding:0 var(--s2);font-size:13px}
 .link{background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:3px;font-size:inherit;color:inherit}
-.link:hover{text-decoration-color:var(--ink)}
+.link:hover{text-decoration-color:var(--accent)}
 .link.note{font-size:13px;line-height:18px}
 
 /* banner */
@@ -305,7 +305,6 @@ canvas.px{display:block;image-rendering:pixelated;image-rendering:crisp-edges;wi
 .stage{line-height:0}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) 552px;gap:var(--s5);align-items:end}
 .hero h1{max-width:none}
-.shead .piece{margin-left:auto;display:block;line-height:0;align-self:center}
 .preview .stage{margin-bottom:var(--s3)}
 [data-d=mini]{flex:none;line-height:0;display:block}
 [data-d=portrait]{flex:none;line-height:0;display:block}
@@ -389,6 +388,7 @@ details.adv .inner{margin-top:var(--s3)}
 td .cellflex{flex-wrap:nowrap}
 .inl{color:var(--muted);font-size:13px;margin-left:6px}
 td.r .inl{margin-left:6px}
+.tip > .inl,.tip > .sub{white-space:nowrap}
 .num1{white-space:nowrap}
 
 /* price-range picker */
@@ -453,7 +453,7 @@ td.r .inl{margin-left:6px}
 .navitem[aria-current],.nav nav a[aria-current]{color:var(--ink)}
 .nav nav a{border-bottom:0;margin:0 -4px}
 .nav nav a{position:relative}
-.nav nav:not(.open) a[aria-current]::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:1px;background:var(--ink)}
+.nav nav:not(.open) a[aria-current]::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:1px;background:var(--accent)}
 .navitem:focus-visible,.nav nav a:focus-visible,.nav .btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .nav .gap20{margin-left:20px}
 .nav .gap24{margin-left:24px}
@@ -544,3 +544,34 @@ td .cellflex>div{white-space:nowrap}
 .rankrows .row{align-items:center}
 .rankrows .k{display:flex;align-items:center;gap:var(--s1)}
 .howbody .rows+.note{margin-top:var(--s3)}
+
+/* ---- landing: the smith works on the strategy under the pointer ---- */
+.stagebtn{border:0;background:none;padding:0;cursor:pointer;line-height:0}
+.stagebtn:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+
+/* ---- My positions: the pieces you hold, standing on one rack ---- */
+.armoury{margin-top:var(--s4)}
+.armoury ul{list-style:none;margin:0;padding:0 var(--s2);display:flex;gap:var(--s4);align-items:flex-end;flex-wrap:wrap;border-bottom:3px solid var(--ink)}
+.armoury li{display:flex;flex-direction:column;align-items:center;gap:var(--s1);padding-bottom:var(--s1);max-width:160px;text-align:center}
+.armoury .armpiece{display:block;line-height:0;transition:transform .15s}
+.armoury .armpiece:hover,.armoury .armpiece:focus-visible{transform:translateY(-4px)}
+@media (prefers-reduced-motion:reduce){.armoury .armpiece{transition:none}}
+.shead > .piecetip{margin-left:auto;align-self:center;line-height:0}
+.shead > .piecetip .tiptext{left:auto;right:0}
+
+/* ---- phones: right-hand nav links move into the menu, nothing widens the page ---- */
+.only-m{display:none!important}
+@media (max-width:640px){
+  .nav nav.open .only-m{display:flex!important}
+  /* .navitem sets display after the generic .hide-m rule, so the nav needs its own */
+  .nav .hide-m{display:none!important}
+  .hero .stagebtn{width:100%}
+  .hero canvas.px4{width:100%!important;height:auto!important}
+  /* wide tables scroll inside themselves instead of widening the page */
+  main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .tip .tiptext{max-width:min(260px,calc(100vw - 32px))}
+  .profhead{grid-template-columns:auto 1fr;gap:var(--s2)}
+  .profhead .profout{grid-column:1/-1;justify-self:start;margin-top:0}
+}
+/* a hidden tooltip near the edge must not widen the page */
+html,body{overflow-x:clip}

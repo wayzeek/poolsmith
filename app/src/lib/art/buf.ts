@@ -1,8 +1,9 @@
 /**
- * A tiny indexed-colour pixel buffer. Colours are indexes into PALETTE (ink, lighter inks, greys, paper, and the
- * one blue with two derived steps); 255 is transparent. Everything pixel-art in the app is drawn into one of these.
+ * A tiny indexed-colour pixel buffer. Colours are indexes into PALETTE: ink, lighter inks, greys and paper (0 to 5), the
+ * one blue in four steps for fire, hot metal, sparks, gems and rank gear (6 to 9), and USDC's brand blue for its coin
+ * (10). 255 is transparent. Everything pixel-art in the app is drawn into one of these.
  */
-export const PALETTE = ["#0b0c10", "#2e303a", "#555761", "#8b8d99", "#b9bac2", "#fafaf7", "#2338d9", "#1b2cae", "#7b8aea", "#d6dbff"] as const;
+export const PALETTE = ["#0b0c10", "#2e303a", "#555761", "#8b8d99", "#b9bac2", "#fafaf7", "#2338d9", "#1b2cae", "#7b8aea", "#d6dbff", "#2775ca"] as const;
 export const RGB: number[][] = PALETTE.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
 
 /** Palette roles, so drawing code reads as materials rather than numbers. */
@@ -21,7 +22,8 @@ export const C = {
   FLAME: 8,
   HOT: 9,
   SKIN: 4,
-  WATER: 8,
+  WATER: 4,
+  USDC: 10,
 } as const;
 
 export const EMPTY = 255;
@@ -39,6 +41,10 @@ export class Buf {
     x = Math.round(x);
     y = Math.round(y);
     if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.d[y * this.w + x] = c;
+  }
+  /** The colour at a pixel, or EMPTY outside the buffer. */
+  get(x: number, y: number): number {
+    return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.d[y * this.w + x] : EMPTY;
   }
   rect(x: number, y: number, w: number, h: number, c: number) {
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c);
@@ -93,6 +99,13 @@ export function rotateBuf(b: Buf): Buf {
       const c = b.d[y * b.w + x];
       if (c !== EMPTY) o.d[x * o.w + y] = c;
     }
+  return o;
+}
+
+/** The same buffer upside down, so a piece drawn pommel-first stands tip up. */
+export function flipYBuf(b: Buf): Buf {
+  const o = new Buf(b.w, b.h);
+  for (let y = 0; y < b.h; y++) o.d.set(b.d.subarray(y * b.w, (y + 1) * b.w), (b.h - 1 - y) * b.w);
   return o;
 }
 

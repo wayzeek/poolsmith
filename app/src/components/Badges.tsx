@@ -5,7 +5,7 @@ import { BADGES, badgeInfo, type BadgeId } from "@/lib/badges";
 import { Tip } from "./Tip";
 import { PALETTE } from "@/lib/art/buf";
 
-/* Emblems drawn on a 16 by 16 pixel grid in the same hand and palette as the anvil and the smith: ink, one grey, one blue,
+/* Emblems drawn on a 16 by 16 pixel grid in the same hand and palette as the anvil and the smith: ink, one grey, one accent,
    and paper (w) where a shape is knocked out. Each one draws what its name says. */
 const GRID: Record<BadgeId, string[]> = {
   original: [

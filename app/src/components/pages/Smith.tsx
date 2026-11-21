@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Armoury } from "../Armoury";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatEther, formatUnits } from "viem";
@@ -12,7 +13,7 @@ import { vaultAbi } from "@poolsmith/abi";
 import { gearOf, Hallmark, Portrait } from "../art";
 import { BadgeShelf } from "../Badges";
 import { badgeSources, smithBadges } from "@/lib/badges";
-import { Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
+import { BacktestTag, Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { useBalances, useDeployment, useMarket, usePositions, useRegistry, useReplay, useWorld } from "@/lib/hooks";
@@ -147,7 +148,9 @@ export function SmithPage() {
               {own ? <Link className="btn primary" href="/create">Forge a strategy</Link> : null}
             </p>
           ) : (
-          <table>
+          <>
+          <Armoury views={row.strategies} label={own ? "The pieces you forged" : "The pieces they forged"} />
+          <table style={{ marginTop: "var(--s3)" }}>
             <thead>
               <tr><th>Strategy</th><th className="r">Your money</th><th className="r">vs just holding</th><th className="r">Record</th><th className="r"></th></tr>
             </thead>
@@ -170,7 +173,7 @@ export function SmithPage() {
                     <td className="r"><Signed value={shownChange(v, rp)?.pct ?? null} /></td>
                     <td className="r">
                       <Signed value={res?.pct ?? null} />
-                      {res?.source === "replay" ? <span className="inl">replay</span> : null}
+                      {res?.source === "replay" ? <BacktestTag weeks={rp?.weeks.length ?? 0} /> : null}
                     </td>
                     <td className="r"><M>{`${v.weeks} of ${MIN_RECORD_WEEKS} weeks`}</M></td>
                     <td className="r">
@@ -186,6 +189,7 @@ export function SmithPage() {
               })}
             </tbody>
           </table>
+          </>
           )}
         </section>
       </div>

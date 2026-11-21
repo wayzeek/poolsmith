@@ -53,7 +53,7 @@ export type ReplaySettings = {
 
 export async function loadReplay(week: string): Promise<{ data: ReplayData; settings: ReplaySettings | null }> {
   const res = await fetch(`/replay/replay-${week}.json`);
-  if (!res.ok) throw new Error(`The replay for the week of ${week} is not available yet.`);
+  if (!res.ok) throw new Error(`The backtest for the week of ${week} is not available yet.`);
   const raw = (await res.json()) as Record<string, unknown>;
   const known = new Set(["summary", "weekStarts", "times", "oracle", "swapsReplayed", "swapsFailed", "swapsRoutedAway", "swapsSkipped", "valueNote", "arbsFailed", "baseFee"]);
   const strategies = Object.entries(raw)

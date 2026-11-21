@@ -18,8 +18,8 @@ export function kindOf(c: ConfigData): "Active" | "Balanced" | "Calm" {
 
 /** Where the band's width came from, known only for the two demo strategies; otherwise it is the creator's choice. */
 export function whyBand(replayName: string | undefined): string {
-  if (replayName === "Active ETH") return "one day of typical ETH movement, measured over the 30 days before the replayed week";
-  if (replayName === "Steady ETH") return "one week of typical ETH movement, measured over the 30 days before the replayed week";
+  if (replayName === "Active ETH") return "one day of typical ETH movement, measured over the 30 days before the backtest";
+  if (replayName === "Steady ETH") return "one week of typical ETH movement, measured over the 30 days before the backtest";
   return "set by its creator";
 }
 

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Hallmark, StageCanvas } from "../art";
 import { Spark } from "../DotChart";
-import { CreatorCell, Loading, LoadError, M, Signed, StateBlock, StrategyName } from "../ui";
+import { BacktestTag, CreatorCell, Loading, LoadError, M, Signed, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel, useStale } from "../Shell";
 import { usd } from "@/lib/copy";
 import { exampleSeries, shownChange, shownResult, sparkDomain } from "@/lib/results";
@@ -55,8 +55,33 @@ export function Home() {
   }, [rows, sort]);
 
   const domain = sparkDomain(rows.map((r) => r.rp));
-  const heroView: StrategyView | undefined = [...(world.data?.views ?? [])].sort((a, b) => a.strategy.config.halfWidth - b.strategy.config.halfWidth)[0];
+  // The anvil shows the strategy under the pointer; left alone, the smith works through every strategy in turn.
+  const views = world.data?.views ?? [];
+  const [hot, setHot] = useState<number | null>(null);
+  // `turn` is a strategy id, so re-sorting the table never swaps the piece under the smith.
+  const [turn, setTurn] = useState<number | null>(null);
+  const [strike, setStrike] = useState(0);
+  const order = useRef<number[]>([]);
+  useEffect(() => {
+    order.current = sorted.map((r) => r.v.id);
+  }, [sorted]);
+  useEffect(() => {
+    if (hot !== null || views.length < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setInterval(() => {
+      setTurn((cur) => {
+        const ids = order.current;
+        // nothing chosen yet means the first strategy is on the anvil, so the first tick moves to the second
+        return ids[(Math.max(0, ids.indexOf(cur ?? ids[0])) + 1) % ids.length] ?? null;
+      });
+    }, 4000);
+    return () => clearInterval(t);
+  }, [hot, views.length]);
+  const heroView: StrategyView | undefined = views.find((v) => v.id === (hot ?? turn)) ?? sorted[0]?.v;
   const heroPiece = heroView ? pieceRulesFor(heroView.hallmark, heroView.strategy.config) : null;
+  const leave = (v: StrategyView) => {
+    setHot(null);
+    setTurn(v.id);
+  };
 
   const head = (k: SortKey, label: string, cls = "") => (
     <th className={cls} aria-sort={sort.k === k ? (sort.dir > 0 ? "ascending" : "descending") : "none"}>
@@ -110,7 +135,14 @@ export function Home() {
               const res = shownResult(v, r);
               const c = v.strategy.config;
               return (
-                <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a,button") && router.push(`/strategy/${v.id}`)}>
+                <tr
+                  key={v.id}
+                  className="row2"
+                  onMouseEnter={() => setHot(v.id)}
+                  onMouseLeave={() => leave(v)}
+                  onFocus={() => setHot(v.id)}
+                  onBlur={() => leave(v)}
+                  onClick={(e) => !(e.target as HTMLElement).closest("a,button") && router.push(`/strategy/${v.id}`)}>
                   <td>
                     <div className="cellflex" style={{ gap: "var(--s1)" }}>
                       <Hallmark seed={v.hallmark} size={24} />
@@ -127,7 +159,7 @@ export function Home() {
                   <td className="r"><Signed value={shownChange(v, r)?.pct ?? null} /></td>
                   <td className="r">
                     <Signed value={res?.pct ?? null} />
-                    {res?.source === "replay" ? <span className="inl">replay</span> : null}
+                    {res?.source === "replay" ? <BacktestTag weeks={r?.weeks.length ?? 0} /> : null}
                   </td>
                   <td className="r"><M>{`${c.royaltyE6 / 10_000}%`}</M></td>
                 </tr>
@@ -137,8 +169,8 @@ export function Home() {
         </table>
         {week && matched.length > 0 ? (
           <p className="note" style={{ marginTop: "var(--s2)" }}>
-            Blue: strategy. Grey: holding. Replay of {week}.{" "}
-            <Link className="link" href="/how#result">How the replay works</Link>
+            Backtest over {week}.{" "}
+            <Link className="link" href="/how#result">How the backtest works</Link>
           </p>
         ) : null}
       </>
@@ -149,7 +181,11 @@ export function Home() {
       <div className="wrap">
         <div className="hero">
           <h1 className="display">Put ETH and USDC to work under rules nobody can change.</h1>
-          <StageCanvas kind="home" piece={heroPiece} scale={4} stale={stale} />
+          <div>
+            <button className="stagebtn" onClick={() => setStrike((n) => n + 1)} aria-label="Strike the anvil">
+              <StageCanvas kind="home" piece={heroPiece} scale={4} stale={stale} strike={strike} />
+            </button>
+          </div>
         </div>
         <p className="catch">You could end up with less than if you&apos;d just kept your ETH and USDC.</p>
         <section className="sec" id="strategies">

@@ -124,7 +124,8 @@ export class Stage {
       return;
     }
     if (this.anim) {
-      this.queued = cb;
+      // A plain strike never replaces a queued piece swap, or the anvil would keep the old piece.
+      if (cb || !this.queued) this.queued = cb;
       return;
     }
     this.anim = { t0: performance.now(), cb, fired: false };
@@ -242,7 +243,7 @@ export class Stage {
     const cw = Math.max(14, fw * 0.26) | 0;
     b.rect(fcx - cw / 2, 0, cw, slabY - 5, STN);
     for (let y = 3; y < slabY - 5; y += 6) b.rect(fcx - cw / 2, y, cw, 1, STD);
-    // the fire burns blue, and dims when the price source is out of date
+    // the fire burns in the accent ramp, and dims when the price source is out of date
     const f = this.f;
     const fw2 = fw - 12;
     const c = fw2 / 2;

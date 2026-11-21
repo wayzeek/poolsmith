@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useConnect } from "wagmi";
 import { useWallet } from "@/lib/wallet";
 import { Hallmark } from "../art";
+import { Armoury } from "../Armoury";
 import { CreatorCell, Signed, StrategyName, Loading, LoadError, M, Stat, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { useDeployment, usePositions, useWorld } from "@/lib/hooks";
@@ -61,6 +62,7 @@ export function Positions() {
             <Stat label="Your money"><Signed value={known && put > 0 ? (kept / put - 1) * 100 : null} /></Stat>
             <Stat label="vs just holding"><Signed value={hold > 0 ? (kept / hold - 1) * 100 : null} /></Stat>
           </div>
+          <Armoury views={mine} label="The pieces you hold" />
           <table style={{ marginTop: "var(--s4)" }}>
             <thead>
               <tr>

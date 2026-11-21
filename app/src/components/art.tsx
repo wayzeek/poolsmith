@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Buf, paintBuf, rotateBuf } from "@/lib/art/buf";
+import { Buf, flipYBuf, paintBuf, rotateBuf } from "@/lib/art/buf";
+import { HowScene } from "@/lib/art/scene";
 import { hallmarkMarks, pieceBuf, portraitBuf, type Headwear, type PieceRules } from "@/lib/art/pieces";
 import { useCreatorRank } from "@/lib/hooks";
 import type { CreatorRank } from "@/lib/stats";
 import { miniSmith, Stage, type StageKind } from "@/lib/art/stage";
-import { HowScene } from "@/lib/art/scene";
 import { Tip } from "./Tip";
 
 const HEADWEAR: Record<CreatorRank | "none", Headwear> = { none: "none", Apprentice: "bandana", Journeyman: "goggles", Master: "helmet" };
@@ -78,10 +78,13 @@ function useCanvasOf(make: () => Buf, key: string) {
   return ref;
 }
 
-/** A finished piece, drawn lying flat, with its four marks struck. */
-export function PieceSprite({ piece }: { piece: PieceRules }) {
-  const key = `${piece.seed}|${piece.widthPct}|${piece.floorPct}`;
-  const ref = useCanvasOf(() => rotateBuf(pieceBuf(piece, 4)), key);
+/**
+ * A finished piece with its four marks struck, drawn from the strategy's rules alone, so nothing is stored. "flat" lies
+ * it on its side; "up" stands it tip up, as on a rack.
+ */
+export function PieceSprite({ piece, pose = "flat" }: { piece: PieceRules; pose?: "flat" | "up" }) {
+  const key = `${piece.seed}|${piece.widthPct}|${piece.floorPct}|${pose}`;
+  const ref = useCanvasOf(() => (pose === "up" ? flipYBuf(pieceBuf(piece, 4)) : rotateBuf(pieceBuf(piece, 4))), key);
   return <span ref={ref} className="piece" data-d="piece" />;
 }
 
@@ -125,9 +128,11 @@ export type StageProps = {
   /** The ETH price source is out of date: the forge burns low. */
   stale?: boolean;
   scale?: 2 | 3 | 4;
+  /** Each change makes the smith strike once, for a click on the scene. */
+  strike?: number;
 };
 
-export function StageCanvas({ kind, piece, hammering, finishId, stale, scale = 3 }: StageProps) {
+export function StageCanvas({ kind, piece, hammering, finishId, stale, scale = 3, strike = 0 }: StageProps) {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
 
@@ -180,6 +185,9 @@ export function StageCanvas({ kind, piece, hammering, finishId, stale, scale = 3
   useEffect(() => {
     if (finishId) stage.current?.finish(finishId);
   }, [finishId, kind]);
+  useEffect(() => {
+    if (strike) stage.current?.hit();
+  }, [strike]);
 
   return <div className="stage" ref={host} aria-hidden="true" />;
 }

@@ -6,11 +6,12 @@ import { Suspense } from "react";
 import { useWallet } from "@/lib/wallet";
 import { ActionPanel } from "./ActionPanel";
 import { Hallmark, PieceSprite, Portrait } from "../art";
+import { Tip } from "../Tip";
 import { BandDiagram, BandPicture, DotChart } from "../DotChart";
 import { BadgeList } from "../Badges";
 import { ReplayWeeks } from "../ReplayWeeks";
 import { strategyBadges } from "@/lib/badges";
-import { AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
+import { BacktestTag, AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel } from "../Shell";
 import { CUT_RULE, usd } from "@/lib/copy";
 import { cooldownText, fmtDay } from "@/lib/format";
@@ -97,7 +98,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
     chart = (
       <figure className="fig" style={{ margin: 0 }}>
         <DotChart {...ex} name="Strategy" width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
-        <p className="note">Replay of {week}, a $1,000 example.</p>
+        <p className="note">Backtest over {week}, a $1,000 example.</p>
       </figure>
     );
   } else {
@@ -132,12 +133,14 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
                 ) : null}
                 <p style={{ marginTop: 4 }}><BadgeList ids={strategyBadges(view)} /></p>
               </div>
-              <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />
+              <Tip className="piecetip" focusable label="This strategy's piece" text="This strategy's piece, forged from its rules: the longer it is, the wider the band; the thicker, the bigger the safety share. The rest comes from its hallmark.">
+                <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />
+              </Tip>
             </header>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
             <div className="strip strip6">
-              <Stat label="Your money"><Signed value={change?.pct ?? null} />{isReplay ? <span className="sub">replay</span> : null}</Stat>
-              <Stat label="vs just holding"><Signed value={shown?.pct ?? null} />{isReplay ? <span className="sub">replay</span> : null}</Stat>
+              <Stat label="Your money"><Signed value={change?.pct ?? null} />{isReplay ? <BacktestTag block weeks={replay?.weeks.length ?? 0} /> : null}</Stat>
+              <Stat label="vs just holding"><Signed value={shown?.pct ?? null} />{isReplay ? <BacktestTag block weeks={replay?.weeks.length ?? 0} /> : null}</Stat>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
               <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>

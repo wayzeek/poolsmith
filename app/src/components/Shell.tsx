@@ -134,28 +134,37 @@ export function Header() {
                 {n.label}
               </Link>
             ))}
+            {/* On a phone the right-hand links move into this menu. */}
+            <Link className="only-m" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+              Forge a strategy
+            </Link>
+            {isConnected && address ? (
+              <Link className="only-m" href="/positions" aria-current={pathname.startsWith("/positions") ? "page" : undefined}>
+                My positions
+              </Link>
+            ) : null}
           </nav>
         </div>
         <div className="right">
           {/* One filled element: Forge a strategy when connected, Connect wallet when not. Everything else is plain text. */}
           {isConnected && address ? (
-            <Link className="btn ink sm" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+            <Link className="btn ink sm hide-m" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
               Forge a strategy
             </Link>
           ) : (
-            <Link className="navitem forge" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+            <Link className="navitem forge hide-m" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
               Forge a strategy
             </Link>
           )}
           <span className="gap24"><NetworkPicker /></span>
           {isConnected && address ? (
             <>
-              <Link className="navitem gap20" href="/positions" aria-current={pathname.startsWith("/positions") ? "page" : undefined}>
+              <Link className="navitem gap20 hide-m" href="/positions" aria-current={pathname.startsWith("/positions") ? "page" : undefined}>
                 My positions
               </Link>
               <Link className="navitem gap20 wallet" href={`/smith/${address}`} aria-label={`Your page, ${shortAddress(address)}`}>
                 <Portrait address={address} />
-                <span className="nn">{shortAddress(address)}</span>
+                <span className="nn hide-m">{shortAddress(address)}</span>
               </Link>
             </>
           ) : (
