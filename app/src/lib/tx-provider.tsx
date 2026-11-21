@@ -12,8 +12,12 @@ export type Plan = {
   /** What kind of action this is, so a page can tell its own transaction is under way. */
   kind: string;
   chainId: number;
-  /** One call sends as a normal transaction; several are sent as one atomic batch when the wallet supports it. */
-  calls: Call[];
+  /**
+   * One call sends as a normal transaction; several are sent as one atomic batch when the wallet supports it. A function
+   * builds the calls once the run starts, for a call that needs something signed first: a refused signature is then
+   * reported like any refused transaction, and "Try again" asks for a fresh one.
+   */
+  calls: Call[] | (() => Promise<Call[]>);
   /** Said while the transaction is pending, e.g. "Depositing." */
   pending: string;
   ok: string;
@@ -105,10 +109,10 @@ export function TxProvider({ children }: { children: ReactNode }) {
           }
         }
       };
-      const sequential = async (): Promise<TxResult> => {
+      const sequential = async (calls: Call[]): Promise<TxResult> => {
         let hash: Hex = "0x";
         const logs: Log[] = [];
-        for (const c of plan.calls) {
+        for (const c of calls) {
           hash = await writeContract(config, { address: c.address, abi: c.abi as Abi, functionName: c.functionName, args: c.args as readonly unknown[], value: c.value, chainId: plan.chainId as never } as never);
           patch(id, { hash });
           const receipt = await patiently(() => waitForTransactionReceipt(config, { hash, chainId: plan.chainId as never }));
@@ -119,14 +123,15 @@ export function TxProvider({ children }: { children: ReactNode }) {
       };
       try {
         if (getAccount(config).chainId !== plan.chainId) await switchChain(config, { chainId: plan.chainId as never });
+        const calls = typeof plan.calls === "function" ? await plan.calls() : plan.calls;
         let result: TxResult | null = null;
-        if (plan.calls.length > 1 && (await canBatch(plan.chainId))) {
+        if (calls.length > 1 && (await canBatch(plan.chainId))) {
           let sent: { id: string } | null = null;
           try {
             sent = (await sendCalls(config, {
               chainId: plan.chainId as never,
               forceAtomic: true,
-              calls: plan.calls.map((c) => ({ to: c.address, abi: c.abi as Abi, functionName: c.functionName, args: c.args, value: c.value })),
+              calls: calls.map((c) => ({ to: c.address, abi: c.abi as Abi, functionName: c.functionName, args: c.args, value: c.value })),
             } as never)) as { id: string };
           } catch (e) {
             // A declined request stays declined. Anything else means this wallet cannot batch here after all, so
@@ -141,7 +146,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
             result = { hash: receipts[receipts.length - 1]?.transactionHash as Hex | undefined, logs: receipts.flatMap((r) => (r.logs ?? []) as unknown as Log[]) };
           }
         }
-        if (!result) result = await sequential();
+        if (!result) result = await sequential(calls);
         await queryClient.invalidateQueries();
         patch(id, { status: "ok", message: plan.ok, hash: result.hash, hidden: false });
         hideTimer.current = setTimeout(() => patch(id, { hidden: true }), TOAST_HIDE_MS);

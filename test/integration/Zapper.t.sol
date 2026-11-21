@@ -7,6 +7,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolModifyLiquidityTest} from "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
@@ -17,6 +18,7 @@ import {IntegrationBase} from "./IntegrationBase.sol";
 
 contract ZapperTest is IntegrationBase {
     using StateLibrary for IPoolManager;
+    using PoolIdLibrary for PoolKey;
 
     bytes32 internal constant DEPOSIT_TYPEHASH = keccak256(
         "DepositAuthorization(uint256 strategyId,address zapper,address inputToken,uint256 maxSpend,uint256 minAmount0,uint256 minAmount1,uint256 nonce,uint256 deadline)"
@@ -127,28 +129,69 @@ contract ZapperTest is IntegrationBase {
         _assertClaimsMatchBooks();
     }
 
-    function test_zapDeposit_rejectsLimitBeyondBand() public {
+    /// @notice A limit beyond the band is moved to the band edge, and what the Poolsmith leg leaves unswapped goes
+    ///         through the outside pool, so a limit that has gone stale (the hook's fee moves every block) costs nothing
+    function test_zapDeposit_limitBeyondBand_isClampedAndTheRestGoesOutside() public {
         usdc.mint(alice, 1000e6);
         vm.prank(alice);
         usdc.approve(address(zapper), 1000e6);
-        IPoolsmithVault.DepositAuthorization memory _auth = IPoolsmithVault.DepositAuthorization({
-            strategyId: id,
-            zapper: address(zapper),
-            inputToken: address(usdc),
-            maxSpend: 1000e6,
-            minAmount0: 0,
-            minAmount1: 0,
-            nonce: 7,
-            deadline: block.timestamp + 1 hours
-        });
-        // Buying ETH with no real limit would push the pool past the band.
+        IPoolsmithVault.DepositAuthorization memory _auth = _depositAuth(address(usdc), 1000e6, 7);
+        // Buying ETH with no real limit would push the pool past the band; nothing is routed outside by hand.
         IPoolsmithZapper.Route memory _route = IPoolsmithZapper.Route({
             inPoolAmount: 500e6, inPoolLimit: TickMath.MAX_SQRT_PRICE - 1, outsideAmount: 0, outsideLimit: 0
         });
         bytes memory _sig = _signDeposit(_auth);
+        (uint160 _outsideBefore,,,) = IPoolManager(address(manager)).getSlot0(outside.toId());
+        uint160 _edge = _bandEdge(false);
+
         vm.prank(alice);
-        vm.expectRevert(IPoolsmithZapper.PoolsmithZapper_LimitOutsideBand.selector);
         zapper.zapDeposit(_auth, _sig, 1000e6, _route);
+
+        (uint160 _poolAfter,,,) = IPoolManager(address(manager)).getSlot0(poolId);
+        // One unit of the Q96 price is about 9,000 units of the sqrt price here, which is the test's rounding slack.
+        assertLe(_poolAfter, _edge + 10_000, "the Poolsmith pool stayed inside the band");
+        (uint160 _outsideAfter,,,) = IPoolManager(address(manager)).getSlot0(outside.toId());
+        assertGt(_outsideAfter, _outsideBefore, "the unswapped rest went through the outside pool");
+        assertGt(vault.getAccount(id, alice).shares, 0);
+        assertEq(usdc.balanceOf(address(zapper)), 0);
+        assertEq(address(zapper).balance, 0);
+    }
+
+    /// @notice Selling ETH: a limit far below the band is moved up to the edge and the rest goes outside
+    function test_zapDeposit_ethIn_limitBeyondBand_isClamped() public {
+        vm.deal(alice, 5 ether);
+        IPoolsmithVault.DepositAuthorization memory _auth = _depositAuth(address(0), 5 ether, 9);
+        IPoolsmithZapper.Route memory _route = IPoolsmithZapper.Route({
+            inPoolAmount: 1 ether, inPoolLimit: TickMath.MIN_SQRT_PRICE + 1, outsideAmount: 0, outsideLimit: 0
+        });
+        bytes memory _sig = _signDeposit(_auth);
+        uint160 _edge = _bandEdge(true);
+        (uint160 _outsideBefore,,,) = IPoolManager(address(manager)).getSlot0(outside.toId());
+        vm.prank(alice);
+        zapper.zapDeposit{value: 5 ether}(_auth, _sig, 5 ether, _route);
+        (uint160 _poolAfter,,,) = IPoolManager(address(manager)).getSlot0(poolId);
+        assertGe(_poolAfter + 10_000, _edge, "the Poolsmith pool stayed inside the band");
+        (uint160 _outsideAfter,,,) = IPoolManager(address(manager)).getSlot0(outside.toId());
+        assertLt(_outsideAfter, _outsideBefore, "the rest went through the outside pool");
+        assertEq(address(zapper).balance, 0);
+        assertEq(usdc.balanceOf(address(zapper)), 0);
+    }
+
+    /// @notice No limit at all means the band edge
+    function test_zapDeposit_zeroLimit_usesTheBandEdge() public {
+        usdc.mint(alice, 1000e6);
+        vm.prank(alice);
+        usdc.approve(address(zapper), 1000e6);
+        IPoolsmithVault.DepositAuthorization memory _auth = _depositAuth(address(usdc), 1000e6, 8);
+        IPoolsmithZapper.Route memory _route =
+            IPoolsmithZapper.Route({inPoolAmount: 500e6, inPoolLimit: 0, outsideAmount: 0, outsideLimit: 0});
+        bytes memory _sig = _signDeposit(_auth);
+        uint160 _edge = _bandEdge(false);
+        vm.prank(alice);
+        zapper.zapDeposit(_auth, _sig, 1000e6, _route);
+        (uint160 _poolAfter,,,) = IPoolManager(address(manager)).getSlot0(poolId);
+        assertLe(_poolAfter, _edge + 10_000);
+        assertGt(_poolAfter, _edge - 1_000_000_000, "and it did move up to the edge");
     }
 
     function test_depositFor_rejectsWrongSignerOrCaller() public {

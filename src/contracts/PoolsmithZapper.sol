@@ -5,7 +5,6 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
-import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -16,6 +15,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 
 import {IPoolsmithHook} from "../interfaces/IPoolsmithHook.sol";
 import {IPoolsmithVault} from "../interfaces/IPoolsmithVault.sol";
@@ -25,7 +25,8 @@ import {IPoolsmithZapper} from "../interfaces/IPoolsmithZapper.sol";
 /// @title PoolsmithZapper
 /// @notice Single-token deposits and withdrawals for Poolsmith strategies. See IPoolsmithZapper
 /// @dev Both swap legs run in one PoolManager unlock: the Poolsmith leg on Poolsmith's pool and the outside leg on a
-///      pinned plain ETH/USDC v4 pool, so the path is fixed and never routes back through Poolsmith
+///      pinned plain ETH/USDC v4 pool, so the path is fixed and never routes back through Poolsmith. The Poolsmith leg
+///      goes first and stops at the no-arbitrage band edge; whatever it leaves unswapped goes through the outside pool
 contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCallback {
     using SafeERC20 for IERC20;
     using TransientStateLibrary for IPoolManager;
@@ -143,7 +144,12 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
 
         uint256 _inPoolUsed;
         uint256 _outsideUsed;
-        if (_inPool != 0) _inPoolUsed = _swap(_HOOK.poolKey(), _zeroForOne, _inPool, _inPoolLimit);
+        if (_inPool != 0) {
+            _inPoolUsed = _swap(_HOOK.poolKey(), _zeroForOne, _inPool, _inPoolLimit);
+            // The band edge moves with the hook's fee, so the Poolsmith leg may stop short of its amount: the rest goes
+            // outside rather than staying unswapped.
+            _outside += _inPool - _inPoolUsed;
+        }
         if (_outside != 0) _outsideUsed = _swap(_outsideKey, _zeroForOne, _outside, _outsideLimit);
 
         _settle(Currency.wrap(address(0)));
@@ -162,7 +168,7 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
         internal
         returns (uint256 _inPoolUsed, uint256 _outsideUsed)
     {
-        if (_inPool != 0) _checkBand(_zeroForOne, _inPoolLimit);
+        if (_inPool != 0) _inPoolLimit = _bandLimit(_zeroForOne, _inPoolLimit);
         if (_inPool + _outside == 0) return (0, 0);
         bytes memory _used =
             _POOL_MANAGER.unlock(abi.encode(_zeroForOne, _inPool, _inPoolLimit, _outside, _outsideLimit));
@@ -170,20 +176,24 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
     }
 
     /// @notice The Poolsmith leg may not push the pool beyond the no-arbitrage band edge on its side, which keeps it
-    ///         from following an outside price the oracle disagrees with and leaves the pool where poke accepts it
+    ///         from following an outside price the oracle disagrees with and leaves the pool where poke accepts it. A
+    ///         limit beyond the edge (or none) is moved to the edge
     /// @dev Selling ETH lowers the price: the edge is (1 - f_buy) Q. Buying ETH raises it: Q / (1 - f_sell). Uses the
-    ///      hook's current fees
-    function _checkBand(bool _zeroForOne, uint160 _limit) internal view {
+    ///      hook's current fees, which change from block to block, so a limit that was inside the band when signed can
+    ///      be outside it when included; clamping keeps such a transaction from failing for that alone. The edge is
+    ///      rounded toward the oracle price
+    function _bandLimit(bool _zeroForOne, uint160 _limit) internal view returns (uint160 _clamped) {
         (uint256 _priceX96, uint256 _age) = VAULT.oraclePrice();
-        if (_priceX96 == 0 || _age > _ONE_E6 || _limit == 0) revert PoolsmithZapper_LimitOutsideBand();
+        if (_priceX96 == 0 || _age > _ONE_E6) revert PoolsmithZapper_LimitOutsideBand();
         (uint24 _feeSell, uint24 _feeBuy) = _HOOK.getFee();
-        uint256 _limitPriceX96 = FullMath.mulDiv(_limit, _limit, FixedPoint96.Q96);
         if (_zeroForOne) {
-            if (_limitPriceX96 < FullMath.mulDiv(_priceX96, _ONE_E6 - _feeBuy, _ONE_E6)) {
-                revert PoolsmithZapper_LimitOutsideBand();
-            }
-        } else if (_limitPriceX96 > FullMath.mulDiv(_priceX96, _ONE_E6, _ONE_E6 - _feeSell)) {
-            revert PoolsmithZapper_LimitOutsideBand();
+            uint256 _edgeX96 = FullMath.mulDiv(_priceX96, _ONE_E6 - _feeBuy, _ONE_E6);
+            uint160 _edge = uint160(FixedPointMathLib.sqrt(_edgeX96 << 96)) + 1;
+            _clamped = _limit > _edge ? _limit : _edge;
+        } else {
+            uint256 _edgeX96 = FullMath.mulDiv(_priceX96, _ONE_E6, _ONE_E6 - _feeSell);
+            uint160 _edge = uint160(FixedPointMathLib.sqrt(_edgeX96 << 96));
+            _clamped = _limit != 0 && _limit < _edge ? _limit : _edge;
         }
     }
 

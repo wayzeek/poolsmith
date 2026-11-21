@@ -14,6 +14,9 @@ const REVERTS: Record<string, string> = {
   PoolsmithVault_StaleOracle: "The price feed is out of date, so this cannot run right now. Try again later.",
   PoolsmithVault_RebalanceNotAllowed: "The strategy's rules do not allow a rebalance now.",
   PoolsmithVault_PriceOutsideBand: "The pool price is too far from the oracle price. Try again once arbitrage closes the gap.",
+  PoolsmithVault_InvalidAuthorization: "Your signature was not accepted. It may have expired or been used already. Try again.",
+  PoolsmithZapper_LimitOutsideBand: "The price feed has no fresh reading, so the swap cannot be placed right now. Try again later.",
+  PoolsmithZapper_InvalidInput: "The amounts do not add up. Refresh the page and try again.",
   PoolsmithVault_EthTransferFailed: "Sending ETH failed. Check the recipient can receive ETH.",
 };
 
