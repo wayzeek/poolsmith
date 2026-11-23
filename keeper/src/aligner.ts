@@ -54,6 +54,11 @@ const BACKOFF_MAX_MS = 5 * 60_000;
  * rise between estimating and sending; the unspent ETH is refunded by the aligner anyway.
  */
 const GAS_RESERVE_FACTOR = 2n;
+/**
+ * Added to an approve's gas estimate. A load-balanced RPC can estimate on a node a block behind, against a different
+ * allowance. Two writes of one allowance slot differ by less than a cold zero-to-nonzero SSTORE (EIP-2929: 22,100).
+ */
+const APPROVE_STALE_HEADROOM = 22_100n;
 
 export type AlignSettings = { maxEth: bigint; maxUsdc: bigint };
 
@@ -236,28 +241,43 @@ export function startAligner(
     note("");
 
     // Selling USDC needs the aligner to be allowed to pull it, for this trade only.
-    let approved = false;
-    if (!zeroForOne) {
-      const allowance = await publicClient.readContract({ address: s.usdc, abi: erc20Abi, functionName: "allowance", args: [account.address, aligner] });
-      if (allowance < maxIn) {
-        if (dryRun) {
-          log(`block ${block}: dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would approve and sell up to ${fmt(maxIn)}`);
-          return;
-        }
-        const approveHash = await walletClient.writeContract({ address: s.usdc, abi: erc20Abi, functionName: "approve", args: [aligner, maxIn], chain, account });
-        // Marked before the wait, so a receipt timeout still resets the allowance below.
-        approved = true;
-        await publicClient.waitForTransactionReceipt({ hash: approveHash });
-      }
+    const setAllowance = async (amount: bigint): Promise<bigint> => {
+      const args = [aligner, amount] as const;
+      const gas = await publicClient.estimateContractGas({ address: s.usdc, abi: erc20Abi, functionName: "approve", args, account });
+      const hash = await walletClient.writeContract({ address: s.usdc, abi: erc20Abi, functionName: "approve", args, gas: gas + APPROVE_STALE_HEADROOM, chain, account });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") throw new Error(`approve of ${fmt(amount)} to the aligner reverted in ${hash}`);
+      return receipt.blockNumber;
+    };
+    // Set whenever an allowance may be standing, including one an earlier failed reset left behind.
+    let resetAllowance = false;
+    // The block the approval landed in: the simulation reads at it or later, so a node that has not seen the approval
+    // fails with a missing block (and the trade is retried) instead of with a missing allowance.
+    let approvedAt: bigint | undefined;
+    const allowance = zeroForOne
+      ? 0n
+      : await publicClient.readContract({ address: s.usdc, abi: erc20Abi, functionName: "allowance", args: [account.address, aligner] });
+    if (!zeroForOne && allowance < maxIn && dryRun) {
+      log(`block ${block}: dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would approve and sell up to ${fmt(maxIn)}`);
+      return;
     }
 
     try {
-      const { request, result } = await publicClient.simulateContract(call(maxIn));
+      if (!zeroForOne) {
+        resetAllowance = allowance > 0n;
+        if (allowance < maxIn) {
+          // Marked before the approval, so a receipt timeout or a reverted approval still resets the allowance below.
+          resetAllowance = true;
+          approvedAt = await setAllowance(maxIn);
+        }
+      }
+      const { result } = await publicClient.simulateContract({ ...call(maxIn), blockNumber: approvedAt });
       if (dryRun) {
         log(`block ${block}: dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would sell up to ${fmt(maxIn)}, simulated spend ${fmt(result[0])} for ${zeroForOne ? `${Number(result[1]) / 1e6} USDC` : `${Number(result[1]) / 1e18} ETH`}`);
         return;
       }
-      const hash = await walletClient.writeContract(request);
+      // Sent from the call itself, not the simulation's request, which carries the pinned block into the gas estimate.
+      const hash = await walletClient.writeContract({ ...call(maxIn), chain });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new Error(`alignment ${hash} reverted`);
       let swapped = "";
@@ -280,12 +300,11 @@ export function startAligner(
       log(`block ${block}: aligned in ${hash}: pool ${dollars(sqrtBefore)} -> ${dollars(after)} (oracle ${dollars(limitSqrtX96)}), ${swapped || `offered up to ${fmt(maxIn)} of ${sell}`}${offered}`);
     } finally {
       // The allowance was for this trade only; none is left standing.
-      if (approved) {
+      if (resetAllowance && !dryRun) {
         try {
-          const resetHash = await walletClient.writeContract({ address: s.usdc, abi: erc20Abi, functionName: "approve", args: [aligner, 0n], chain, account });
-          await publicClient.waitForTransactionReceipt({ hash: resetHash });
+          await setAllowance(0n);
         } catch (e) {
-          log(`block ${block}: could not reset the USDC allowance to the aligner: ${shortMessage(e)}; reset it by hand`);
+          log(`block ${block}: could not reset the USDC allowance to the aligner: ${shortMessage(e)}; the next USDC trade retries it`);
         }
       }
     }
