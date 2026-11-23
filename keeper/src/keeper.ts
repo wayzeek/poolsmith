@@ -10,6 +10,9 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  HttpRequestError,
+  LimitExceededRpcError,
+  RpcRequestError,
   createWalletClient,
   encodeFunctionData,
   http,
@@ -45,10 +48,15 @@ export function startKeeper(config: Config, publicClient: PublicClient, account:
   const reportedShort = new Set<bigint>();
 
   let busy = false;
+  let lastCheckAt = 0;
 
+  // Called every block (1s on Unichain), but checks at most once per poll interval, as the aligner and indexer do:
+  // one pass costs a call or more per strategy, and a public RPC rate-limits the whole process.
   async function tick(block: bigint) {
-    if (busy) return;
+    const now = Date.now();
+    if (busy || now - lastCheckAt < config.pollMs) return;
     busy = true;
+    lastCheckAt = now;
     try {
       const count = await publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "strategyCount" });
       for (let id = 1n; id <= count; id++) {
@@ -77,11 +85,19 @@ export function startKeeper(config: Config, publicClient: PublicClient, account:
           log(`block ${block}: poked strategy ${id} in ${hash} (${receipt.status})`);
         } catch (error) {
           const reason = revertName(error);
-          if (reason && EXPECTED.has(reason)) continue; // not allowed now; try again next block
+          if (reason && EXPECTED.has(reason)) continue; // not allowed now; try again next pass
           // shortMessage, not message: viem's full message includes the request URL, which can carry an API key.
+          if (isTransportFailure(error)) {
+            // The RPC itself failed (a rate limit, say): the other strategies would hit it too, so end the pass.
+            log(`block ${block}: poke(${id}) could not reach the RPC: ${shortMessage(error)}; ending this pass`);
+            break;
+          }
           log(`block ${block}: poke(${id}) failed: ${reason ?? shortMessage(error)}`);
         }
       }
+    } catch (error) {
+      // A failed read (a rate limit, a node blip) must not end the process: the next pass tries again.
+      log(`block ${block}: keeper pass failed: ${shortMessage(error)}; trying again next pass`);
     } finally {
       busy = false;
     }
@@ -115,6 +131,22 @@ export function startKeeper(config: Config, publicClient: PublicClient, account:
 function shortMessage(error: unknown): string {
   if (error instanceof BaseError) return error.shortMessage;
   return error instanceof Error ? error.name : "unknown error";
+}
+
+/**
+ * Whether the RPC failed rather than the contract: no HTTP answer at all, a non-2xx HTTP answer (the public Unichain
+ * RPC's rate limit is a 429 carrying JSON-RPC code -32016), or a node's own rate-limit error.
+ */
+function isTransportFailure(error: unknown): boolean {
+  return (
+    error instanceof BaseError &&
+    error.walk(
+      (e) =>
+        e instanceof HttpRequestError ||
+        e instanceof LimitExceededRpcError ||
+        (e instanceof RpcRequestError && e.status !== undefined),
+    ) !== null
+  );
 }
 
 function revertName(error: unknown): string | undefined {
