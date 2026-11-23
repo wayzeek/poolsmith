@@ -14,6 +14,7 @@
 // deployment file's poolAligner).
 import {
   BaseError,
+  ResourceNotFoundRpcError,
   createWalletClient,
   decodeEventLog,
   encodeAbiParameters,
@@ -249,6 +250,26 @@ export function startAligner(
       if (receipt.status !== "success") throw new Error(`approve of ${fmt(amount)} to the aligner reverted in ${hash}`);
       return receipt.blockNumber;
     };
+    // Simulates the trade and settles its gas limit, both at the approval's block when there is one. A node behind that
+    // block answers "resource not found" (-32001 on this RPC). Retrying once a block, for at most the first backoff, is
+    // cheaper than failing: each new attempt pays for an approval and its reset, and pins to a newer block that the
+    // next node may lack as well. The gas is estimated here too because an estimate at latest on a lagging node would
+    // revert for want of the allowance.
+    const simulateFrom = async (blockNumber: bigint | undefined) => {
+      const giveUpAt = Date.now() + BACKOFF_BASE_MS;
+      for (;;) {
+        try {
+          const { result } = await publicClient.simulateContract({ ...call(maxIn), blockNumber });
+          // A dry run sends nothing, so it needs no gas limit.
+          const gas = dryRun ? undefined : (autopilotGas ?? (await publicClient.estimateContractGas({ ...call(maxIn), blockNumber })));
+          return { result, gas };
+        } catch (e) {
+          const behind = e instanceof BaseError && e.walk((x) => x instanceof ResourceNotFoundRpcError) !== null;
+          if (blockNumber === undefined || !behind || Date.now() >= giveUpAt) throw e;
+          await new Promise((r) => setTimeout(r, chain.blockTime ?? 1_000));
+        }
+      }
+    };
     // Set whenever an allowance may be standing, including one an earlier failed reset left behind.
     let resetAllowance = false;
     // The block the approval landed in: the simulation reads at it or later, so a node that has not seen the approval
@@ -271,13 +292,13 @@ export function startAligner(
           approvedAt = await setAllowance(maxIn);
         }
       }
-      const { result } = await publicClient.simulateContract({ ...call(maxIn), blockNumber: approvedAt });
+      const { result, gas } = await simulateFrom(approvedAt);
       if (dryRun) {
         log(`block ${block}: dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would sell up to ${fmt(maxIn)}, simulated spend ${fmt(result[0])} for ${zeroForOne ? `${Number(result[1]) / 1e6} USDC` : `${Number(result[1]) / 1e18} ETH`}`);
         return;
       }
-      // Sent from the call itself, not the simulation's request, which carries the pinned block into the gas estimate.
-      const hash = await walletClient.writeContract({ ...call(maxIn), chain });
+      // Sent with the gas limit settled above, so the send does no estimate of its own on a possibly lagging node.
+      const hash = await walletClient.writeContract({ ...call(maxIn), gas, chain });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new Error(`alignment ${hash} reverted`);
       let swapped = "";
