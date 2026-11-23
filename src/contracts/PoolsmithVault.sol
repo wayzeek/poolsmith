@@ -3,13 +3,11 @@ pragma solidity 0.8.26;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
-import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
@@ -21,7 +19,6 @@ import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.so
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {EIP712} from "solady/utils/EIP712.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
-import {SignatureCheckerLib} from "solady/utils/SignatureCheckerLib.sol";
 
 import {IAggregatorV3} from "../interfaces/IAggregatorV3.sol";
 import {IGasPriceOracle} from "../interfaces/IGasPriceOracle.sol";
@@ -30,6 +27,10 @@ import {IPoolsmithVault} from "../interfaces/IPoolsmithVault.sol";
 import {IPoolsmithZapCallback} from "../interfaces/IPoolsmithZapCallback.sol";
 import {RoyaltyLib} from "../libraries/RoyaltyLib.sol";
 import {SharesLib} from "../libraries/SharesLib.sol";
+import {AuthLib} from "../libraries/AuthLib.sol";
+import {ForgeLib} from "../libraries/ForgeLib.sol";
+import {PayLib} from "../libraries/PayLib.sol";
+import {SliceLib} from "../libraries/SliceLib.sol";
 import {AutopilotLib} from "../libraries/AutopilotLib.sol";
 
 /// @title PoolsmithVault
@@ -41,8 +42,6 @@ import {AutopilotLib} from "../libraries/AutopilotLib.sol";
 ///      unless someone donates to the vault with PoolManager.settleFor, which only adds claims).
 ///      The base and limit position pattern follows Charm Alpha Vaults; the hub-and-hook split follows Bunni v2.
 contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyGuardTransient {
-    using SafeCast for uint256;
-    using SafeERC20 for IERC20;
     using StateLibrary for IPoolManager;
     using TransientStateLibrary for IPoolManager;
 
@@ -81,13 +80,6 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     uint8 internal constant _FLOOR = 0;
     uint8 internal constant _BASE = 1;
     uint8 internal constant _LIMIT = 2;
-    /// @notice EIP-712 type hashes of the zapper authorisations
-    bytes32 internal constant _DEPOSIT_TYPEHASH = keccak256(
-        "DepositAuthorization(uint256 strategyId,address zapper,address inputToken,uint256 maxSpend,uint256 minAmount0,uint256 minAmount1,uint256 nonce,uint256 deadline)"
-    );
-    bytes32 internal constant _WITHDRAW_TYPEHASH = keccak256(
-        "WithdrawAuthorization(uint256 strategyId,uint256 shares,address outputToken,uint256 minOut,address recipient,address zapper,uint256 nonce,uint256 deadline)"
-    );
 
     /*//////////////////////////////////////////////////////////////
                               IMMUTABLES
@@ -240,27 +232,10 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         nonReentrant
         returns (uint256 _strategyId)
     {
-        _validateConfig(_config);
-        if (_parent != 0) {
-            if (_parent > strategyCount) revert PoolsmithVault_UnknownStrategy();
-            if (_strategies[_parent].smith != msg.sender) revert PoolsmithVault_NotSmith();
-        }
-        if (msg.value == 0 || _seed1 == 0) revert PoolsmithVault_InsufficientAmount();
-
         _strategyId = ++strategyCount;
-        bytes32 _hallmark = hallmarkOf(_config);
-        bool _isCopy = firstWithHallmark[_hallmark] != 0;
-        if (!_isCopy) firstWithHallmark[_hallmark] = _strategyId;
-
-        Strategy storage _s = _strategies[_strategyId];
-        _s.smith = msg.sender;
-        _s.parent = uint64(_parent);
-        _s.forgedAt = uint64(block.timestamp);
-        _s.isCopy = _isCopy;
-        _s.hallmark = _hallmark;
-        _s.config = _config;
-
-        emit StrategyForged(_strategyId, msg.sender, _parent, _hallmark, _isCopy, _config, _name);
+        ForgeLib.record(
+            _strategies, firstWithHallmark, _config, _strategyId, _parent, _seed1, _name, _TICK_SPACING, _MAX_TICK
+        );
 
         POOL_MANAGER.unlock(abi.encode(Action.Forge, abi.encode(_strategyId, msg.sender, msg.value, _seed1)));
     }
@@ -287,20 +262,9 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         bytes calldata _signature,
         uint256 _max1
     ) external payable nonReentrant returns (uint256 _shares, uint256 _amount0, uint256 _amount1) {
-        bytes32 _structHash = keccak256(
-            abi.encode(
-                _DEPOSIT_TYPEHASH,
-                _auth.strategyId,
-                _auth.zapper,
-                _auth.inputToken,
-                _auth.maxSpend,
-                _auth.minAmount0,
-                _auth.minAmount1,
-                _auth.nonce,
-                _auth.deadline
-            )
+        _useAuthorization(
+            _beneficiary, _auth.zapper, _auth.nonce, _auth.deadline, AuthLib.depositHash(_auth), _signature
         );
-        _useAuthorization(_beneficiary, _auth.zapper, _auth.nonce, _auth.deadline, _structHash, _signature);
 
         (_shares, _amount0, _amount1) = _deposit(
             DepositParams({
@@ -332,20 +296,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         if (_auth.recipient == _auth.zapper || _auth.recipient == address(this)) {
             revert PoolsmithVault_InvalidRecipient();
         }
-        bytes32 _structHash = keccak256(
-            abi.encode(
-                _WITHDRAW_TYPEHASH,
-                _auth.strategyId,
-                _auth.shares,
-                _auth.outputToken,
-                _auth.minOut,
-                _auth.recipient,
-                _auth.zapper,
-                _auth.nonce,
-                _auth.deadline
-            )
-        );
-        _useAuthorization(_owner, _auth.zapper, _auth.nonce, _auth.deadline, _structHash, _signature);
+        _useAuthorization(_owner, _auth.zapper, _auth.nonce, _auth.deadline, AuthLib.withdrawHash(_auth), _signature);
 
         uint256 _balanceBefore = _balanceOf(_auth.outputToken, _auth.recipient);
         _result = _withdraw(
@@ -421,9 +372,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
                 _reward = _reward1;
             }
         }
-        emit Rebalanced(
-            _id, _sender, _s.baseLower, _s.baseUpper, _s.limitLower, _s.limitUpper, _oracleTickNow, _reward0, _reward1
-        );
+        _emitRebalanced(_id, _sender, _s, _oracleTickNow, _reward0, _reward1);
     }
 
     /// @inheritdoc IPoolsmithVault
@@ -576,7 +525,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         _payIn(_smith, _seed0, _seed1);
 
         emit Deposited(_id, _smith, _smith, _smithShares, _seed0, _seed1);
-        emit Rebalanced(_id, _smith, _s.baseLower, _s.baseUpper, _s.limitLower, _s.limitUpper, _oracleTickNow, 0, 0);
+        _emitRebalanced(_id, _smith, _s, _oracleTickNow, 0, 0);
     }
 
     /// @notice Adds a proportional slice of every position, idle balance and keeper budget, minting shares for it
@@ -592,36 +541,20 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         if (_totals.shares == 0) revert PoolsmithVault_TooFewShares();
 
         // Every slice rounds up, so the depositor pays for each share in full.
-        uint128 _addFloor = _sliceUp(_s.floorLiquidity, _totals.shares, _supply);
-        uint128 _addBase = _sliceUp(_s.baseLiquidity, _totals.shares, _supply);
-        uint128 _addLimit = _sliceUp(_s.limitLiquidity, _totals.shares, _supply);
-        uint256 _idleAdd0 = FullMath.mulDivRoundingUp(_s.idle0, _totals.shares, _supply);
-        uint256 _idleAdd1 = FullMath.mulDivRoundingUp(_s.idle1, _totals.shares, _supply);
-        uint256 _budgetAdd0 = FullMath.mulDivRoundingUp(_s.budget0, _totals.shares, _supply);
-        uint256 _budgetAdd1 = FullMath.mulDivRoundingUp(_s.budget1, _totals.shares, _supply);
+        SliceLib.Slice memory _add = SliceLib.sliceUp(_s, _totals.shares, _supply);
 
-        (uint256 _a0, uint256 _a1) = _addLiquidity(_p.strategyId, _FLOOR, _MIN_TICK, _MAX_TICK, _addFloor);
-        (uint256 _b0, uint256 _b1) = _addLiquidity(_p.strategyId, _BASE, _s.baseLower, _s.baseUpper, _addBase);
-        (uint256 _c0, uint256 _c1) = _addLiquidity(_p.strategyId, _LIMIT, _s.limitLower, _s.limitUpper, _addLimit);
+        (uint256 _a0, uint256 _a1) = _addLiquidity(_p.strategyId, _FLOOR, _MIN_TICK, _MAX_TICK, _add.floorLiquidity);
+        (uint256 _b0, uint256 _b1) = _addLiquidity(_p.strategyId, _BASE, _s.baseLower, _s.baseUpper, _add.baseLiquidity);
+        (uint256 _c0, uint256 _c1) =
+            _addLiquidity(_p.strategyId, _LIMIT, _s.limitLower, _s.limitUpper, _add.limitLiquidity);
 
-        _totals.amount0 = _a0 + _b0 + _c0 + _idleAdd0 + _budgetAdd0;
-        _totals.amount1 = _a1 + _b1 + _c1 + _idleAdd1 + _budgetAdd1;
+        _totals.amount0 = _a0 + _b0 + _c0 + _add.idle0 + _add.budget0;
+        _totals.amount1 = _a1 + _b1 + _c1 + _add.idle1 + _add.budget1;
         if (_totals.amount0 > _p.max0 || _totals.amount1 > _p.max1) revert PoolsmithVault_InsufficientAmount();
 
-        _s.floorLiquidity += _addFloor;
-        _s.baseLiquidity += _addBase;
-        _s.limitLiquidity += _addLimit;
-        _s.idle0 += _idleAdd0;
-        _s.idle1 += _idleAdd1;
-        _s.budget0 += _budgetAdd0;
-        _s.budget1 += _budgetAdd1;
-        _s.totalShares = _supply + _totals.shares;
-
-        Account storage _account = _accounts[_p.strategyId][_p.account];
-        _account.shares += _totals.shares;
-        _account.basis0 += _totals.amount0;
-        _account.basis1 += _totals.amount1;
-        _account.lastDepositBlock = uint64(block.number);
+        SliceLib.credit(
+            _s, _accounts[_p.strategyId][_p.account], _add, _totals.shares, _totals.amount0, _totals.amount1
+        );
 
         _payIn(_p.payer, _totals.amount0, _totals.amount1);
         emit Deposited(_p.strategyId, _p.account, _p.payer, _totals.shares, _totals.amount0, _totals.amount1);
@@ -699,9 +632,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
             _payOut(_caller, _reward0, _reward1);
         }
 
-        emit Rebalanced(
-            _id, _caller, _s.baseLower, _s.baseUpper, _s.limitLower, _s.limitUpper, _oracleTickNow, _reward0, _reward1
-        );
+        _emitRebalanced(_id, _caller, _s, _oracleTickNow, _reward0, _reward1);
     }
 
     /// @notice The rebalance itself, shared by `poke` and the in-swap path: pulls the base and limit ranges out,
@@ -867,29 +798,16 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         internal
         returns (uint256 _out0, uint256 _out1)
     {
-        // Shares never exceed the supply, so each slice is at most the position's own uint128 liquidity.
-        uint128 _floorOut = uint128(FullMath.mulDiv(_s.floorLiquidity, _shares, _supply));
-        uint128 _baseOut = uint128(FullMath.mulDiv(_s.baseLiquidity, _shares, _supply));
-        uint128 _limitOut = uint128(FullMath.mulDiv(_s.limitLiquidity, _shares, _supply));
-        uint256 _idleOut0 = FullMath.mulDiv(_s.idle0, _shares, _supply);
-        uint256 _idleOut1 = FullMath.mulDiv(_s.idle1, _shares, _supply);
-        uint256 _budgetOut0 = FullMath.mulDiv(_s.budget0, _shares, _supply);
-        uint256 _budgetOut1 = FullMath.mulDiv(_s.budget1, _shares, _supply);
+        SliceLib.Slice memory _out = SliceLib.sliceDown(_s, _shares, _supply);
 
-        (uint256 _a0, uint256 _a1) = _removeLiquidity(_id, _FLOOR, _MIN_TICK, _MAX_TICK, _floorOut);
-        (uint256 _b0, uint256 _b1) = _removeLiquidity(_id, _BASE, _s.baseLower, _s.baseUpper, _baseOut);
-        (uint256 _c0, uint256 _c1) = _removeLiquidity(_id, _LIMIT, _s.limitLower, _s.limitUpper, _limitOut);
+        (uint256 _a0, uint256 _a1) = _removeLiquidity(_id, _FLOOR, _MIN_TICK, _MAX_TICK, _out.floorLiquidity);
+        (uint256 _b0, uint256 _b1) = _removeLiquidity(_id, _BASE, _s.baseLower, _s.baseUpper, _out.baseLiquidity);
+        (uint256 _c0, uint256 _c1) = _removeLiquidity(_id, _LIMIT, _s.limitLower, _s.limitUpper, _out.limitLiquidity);
 
-        _s.floorLiquidity -= _floorOut;
-        _s.baseLiquidity -= _baseOut;
-        _s.limitLiquidity -= _limitOut;
-        _s.idle0 -= _idleOut0;
-        _s.idle1 -= _idleOut1;
-        _s.budget0 -= _budgetOut0;
-        _s.budget1 -= _budgetOut1;
+        SliceLib.debit(_s, _out);
 
-        _out0 = _a0 + _b0 + _c0 + _idleOut0 + _budgetOut0;
-        _out1 = _a1 + _b1 + _c1 + _idleOut1 + _budgetOut1;
+        _out0 = _a0 + _b0 + _c0 + _out.idle0 + _out.budget0;
+        _out1 = _a1 + _b1 + _c1 + _out.idle1 + _out.budget1;
     }
 
     /// @notice Collects the fees every non-empty position has earned into the strategy's books, setting the keeper
@@ -931,6 +849,26 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         int24 _centre = (_s.baseLower + _s.baseUpper) / 2;
         int24 _drift = _oracleTickNow > _centre ? _oracleTickNow - _centre : _centre - _oracleTickNow;
         _allowed = _drift >= _c.trigger;
+    }
+
+    /// @notice Announces a strategy's current ranges
+    /// @param _id Strategy id
+    /// @param _by Who triggered the rebalance
+    /// @param _s The strategy
+    /// @param _oracleTickNow The oracle price as a tick
+    /// @param _reward0 ETH paid to the caller
+    /// @param _reward1 USDC paid to the caller
+    function _emitRebalanced(
+        uint256 _id,
+        address _by,
+        Strategy storage _s,
+        int24 _oracleTickNow,
+        uint256 _reward0,
+        uint256 _reward1
+    ) internal {
+        emit Rebalanced(
+            _id, _by, _s.baseLower, _s.baseUpper, _s.limitLower, _s.limitUpper, _oracleTickNow, _reward0, _reward1
+        );
     }
 
     /// @notice Logs a rebalance in the rolling 24-hour ring
@@ -1090,13 +1028,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     /// @notice Pays tokens into the PoolManager: ETH from the vault's balance (the caller's msg.value), USDC from
     ///         the payer's allowance
     function _payIn(address _payer, uint256 _amount0, uint256 _amount1) internal {
-        if (_amount0 != 0) POOL_MANAGER.settle{value: _amount0}();
-        if (_amount1 != 0) {
-            Currency _usdc = Currency.wrap(USDC);
-            POOL_MANAGER.sync(_usdc);
-            IERC20(USDC).safeTransferFrom(_payer, address(POOL_MANAGER), _amount1);
-            POOL_MANAGER.settle();
-        }
+        PayLib.payIn(POOL_MANAGER, USDC, _payer, _amount0, _amount1);
     }
 
     /// @notice Sends tokens out of the PoolManager to a recipient
@@ -1149,22 +1081,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
         bytes32 _structHash,
         bytes calldata _signature
     ) internal {
-        if (msg.sender != _zapper || block.timestamp > _deadline || nonceUsed[_signer][_nonce]) {
-            revert PoolsmithVault_InvalidAuthorization();
-        }
-        if (!SignatureCheckerLib.isValidSignatureNowCalldata(_signer, _hashTypedData(_structHash), _signature)) {
-            revert PoolsmithVault_InvalidAuthorization();
-        }
-        nonceUsed[_signer][_nonce] = true;
-    }
-
-    /// @notice Validates a strategy's rules
-    function _validateConfig(StrategyConfig calldata _c) internal view {
-        if (
-            _c.halfWidth <= 0 || _c.halfWidth % _TICK_SPACING != 0 || _c.halfWidth >= _MAX_TICK
-                || _c.trigger < _TICK_SPACING || _c.maxRebalancesPerDay == 0 || _c.floorShareE6 == 0
-                || _c.floorShareE6 > _ONE_E6 || _c.keeperShareE6 >= _ONE_E6 || _c.royaltyE6 > _ONE_E6
-        ) revert PoolsmithVault_InvalidConfig();
+        AuthLib.consume(nonceUsed, _signer, _zapper, _nonce, _deadline, _hashTypedData(_structHash), _signature);
     }
 
     /// @notice Loads a strategy, reverting when it does not exist
@@ -1197,11 +1114,6 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     /*//////////////////////////////////////////////////////////////
                                MATHS
     //////////////////////////////////////////////////////////////*/
-
-    /// @notice Liquidity slice rounded up
-    function _sliceUp(uint128 _liquidity, uint256 _shares, uint256 _supply) internal pure returns (uint128 _slice) {
-        _slice = FullMath.mulDivRoundingUp(_liquidity, _shares, _supply).toUint128();
-    }
 
     /// @notice One less than x, floored at 0, so v4's round-up of owed amounts never exceeds what is available
     function _lessOne(uint256 _x) internal pure returns (uint256 _y) {

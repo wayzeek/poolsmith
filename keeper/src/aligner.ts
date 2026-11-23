@@ -6,6 +6,10 @@
 // Safety: it never runs without --align; ALIGN_MAX_ETH and ALIGN_MAX_USDC cap what one trade may spend (no defaults:
 // the operator chooses how much of the account to put at risk); one transaction at a time; failures back off.
 //
+// Each trade also offers up to two strategies that are due to the hook's autopilot, so the swap that brings the pool
+// back to the oracle re-centres them too and the keeper is paid back their gas. That needs an explicit gas limit
+// (AutopilotLib.gasFor): an estimate would land on the hook's skip path.
+//
 // Env: ALIGN_MAX_ETH (decimal ETH), ALIGN_MAX_USDC (decimal USDC), ALIGNER (PoolAligner address; default the
 // deployment file's poolAligner).
 import {
@@ -28,11 +32,11 @@ import {
 import { unichainSepolia } from "viem/chains";
 import { estimateL1Fee } from "viem/op-stack";
 import { hookAbi, vaultAbi } from "@poolsmith/abi";
-import { alignPlan, backoffMs, spendable } from "./align-math.ts";
+import { AUTOPILOT, alignPlan, autopilotGasFor, backoffMs, spendable } from "./align-math.ts";
 import { log, type Config } from "./config.ts";
 
 const alignerAbi = parseAbi([
-  "function align((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bool zeroForOne, uint256 maxIn, uint160 sqrtPriceLimitX96) payable returns (uint256 amountIn, uint256 amountOut)",
+  "function alignAndRebalance((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bool zeroForOne, uint256 maxIn, uint160 sqrtPriceLimitX96, uint256[] strategyIds) payable returns (uint256 amountIn, uint256 amountOut)",
 ]);
 const managerAbi = parseAbi([
   "function extsload(bytes32 slot) view returns (bytes32)",
@@ -142,6 +146,42 @@ export function startAligner(
     return gas * gasPrice + l1Fee;
   }
 
+  // Strategy ids offered once and still due afterwards, so the vault skipped them (the rebalance failed or could not
+  // pay): left out until the time stored here, the aligner's longest backoff, so the keeper stops paying their gas
+  // and the next due strategies get their turn.
+  const setAside = new Map<bigint, number>();
+
+  // The first strategies (by id) whose rules allow a re-centre now and that are not set aside, at most what one swap
+  // may carry. Offering them is extra: when the reads fail the trade still aligns the pool, with nothing offered.
+  async function dueStrategies(block: bigint): Promise<bigint[]> {
+    try {
+      const count = await publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "strategyCount" });
+      const now = Date.now();
+      const ids = Array.from({ length: Number(count) }, (_, i) => BigInt(i + 1)).filter((id) => (setAside.get(id) ?? 0) <= now);
+      const due = await Promise.all(ids.map((id) => publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "isDue", args: [id] })));
+      return ids.filter((_, i) => due[i]).slice(0, AUTOPILOT.maxCandidates);
+    } catch (e) {
+      log(`block ${block}: could not read which strategies are due (${shortMessage(e)}); aligning without offering any`);
+      return [];
+    }
+  }
+
+  // After a trade that offered strategies: any still due was skipped by the vault, so it is set aside for a while.
+  async function setAsideSkipped(block: bigint, offered: bigint[], tradeBlock: bigint) {
+    if (offered.length === 0) return;
+    try {
+      // Read at the trade's own block, so a node that lags behind cannot show the state from before it.
+      const still = await Promise.all(offered.map((id) => publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "isDue", args: [id], blockNumber: tradeBlock })));
+      offered.forEach((id, i) => {
+        if (!still[i]) return setAside.delete(id);
+        setAside.set(id, Date.now() + BACKOFF_MAX_MS);
+        log(`block ${block}: strategy ${id} was offered but not re-centred; leaving it out for ${BACKOFF_MAX_MS / 60_000} minutes`);
+      });
+    } catch {
+      // Unknown outcome: offer them again next time.
+    }
+  }
+
   async function check(block: bigint) {
     const s = await load();
     const [fees, [priceX96, age], sqrtBefore] = await Promise.all([
@@ -165,20 +205,27 @@ export function startAligner(
     let maxIn = spendable(cap, balance, 0n);
     if (maxIn === 0n) return note(`block ${block}: pool is off the oracle but the keeper holds no ${zeroForOne ? "ETH" : "USDC"} to sell`);
 
+    const due = await dueStrategies(block);
+    // With strategies to offer, the gas limit is the autopilot's own; without, the node's estimate is fine.
+    const autopilotGas = due.length > 0 ? autopilotGasFor(due.length) : undefined;
+    // An empty list is a plain alignment: the aligner then passes no hookData and the hook skips the autopilot.
     const call = (amount: bigint) => ({
       address: aligner,
       abi: alignerAbi,
-      functionName: "align" as const,
-      args: [s.key, zeroForOne, amount, limitSqrtX96] as const,
+      functionName: "alignAndRebalance" as const,
+      args: [s.key, zeroForOne, amount, limitSqrtX96, due] as const,
       value: zeroForOne ? amount : 0n,
+      gas: autopilotGas,
       account,
     });
+    const encode = (amount: bigint) =>
+      encodeFunctionData({ abi: alignerAbi, functionName: "alignAndRebalance", args: [s.key, zeroForOne, amount, limitSqrtX96, due] });
 
     if (zeroForOne) {
       // A node may refuse an estimate whose value exceeds the balance, so estimate with at most half of it.
       const probe = maxIn < balance / 2n ? maxIn : balance / 2n;
-      const gas = await publicClient.estimateContractGas(call(probe));
-      const data = encodeFunctionData({ abi: alignerAbi, functionName: "align", args: [s.key, true, maxIn, limitSqrtX96] });
+      const gas = autopilotGas ?? (await publicClient.estimateContractGas(call(probe)));
+      const data = encode(maxIn);
       const reserve = (await gasCost(gas, data, maxIn)) * GAS_RESERVE_FACTOR;
       maxIn = spendable(cap, balance, reserve);
       if (maxIn === 0n) return note(`block ${block}: pool is off the oracle but the keeper's ETH does not cover the gas`);
@@ -221,13 +268,16 @@ export function startAligner(
           const ev = decodeEventLog({ abi: managerAbi, data: l.data, topics: l.topics });
           if (ev.eventName !== "Swap" || ev.args.id !== s.poolId) continue;
           const [inAmt, outAmt] = zeroForOne ? [-ev.args.amount0, ev.args.amount1] : [-ev.args.amount1, ev.args.amount0];
+          // With autopilot the output includes the reward, which the PoolManager's Swap event does not show.
           swapped = `sold ${fmt(inAmt)}, got ${zeroForOne ? `${Number(outAmt) / 1e6} USDC` : `${Number(outAmt) / 1e18} ETH`}`;
           after = ev.args.sqrtPriceX96;
         } catch {
           // not an event of this ABI
         }
       }
-      log(`block ${block}: aligned in ${hash}: pool ${dollars(sqrtBefore)} -> ${dollars(after)} (oracle ${dollars(limitSqrtX96)}), ${swapped || `offered up to ${fmt(maxIn)} of ${sell}`}`);
+      await setAsideSkipped(block, due, receipt.blockNumber);
+      const offered = due.length > 0 ? `, offered strategies ${due.join(" and ")} to the autopilot` : "";
+      log(`block ${block}: aligned in ${hash}: pool ${dollars(sqrtBefore)} -> ${dollars(after)} (oracle ${dollars(limitSqrtX96)}), ${swapped || `offered up to ${fmt(maxIn)} of ${sell}`}${offered}`);
     } finally {
       // The allowance was for this trade only; none is left standing.
       if (approved) {

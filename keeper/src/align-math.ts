@@ -72,3 +72,24 @@ export function backoffMs(failures: number, baseMs: number, maxMs: number): numb
   if (failures <= 0) return 0;
   return Math.min(maxMs, baseMs * 2 ** (failures - 1));
 }
+
+/**
+ * AutopilotLib's gas budget (src/libraries/AutopilotLib.sol), mirrored so the keeper sets the same explicit gas limit
+ * the AlignPool script does. An estimate would land on the hook's skip path, which runs no rebalance, so the limit is
+ * set by hand. align-math.test.ts pins these figures against the Solidity file.
+ */
+export const AUTOPILOT = {
+  maxCandidates: 2,
+  rebalanceGasCap: 850_000n,
+  settleReserve: 120_000n,
+  preloopGas: 40_000n,
+  postReserve: 200_000n,
+  swapBodyAllowance: 400_000n,
+} as const;
+
+/** AutopilotLib.gasFor: the gas limit for a swap that carries `candidates` ids and rebalances all of them. */
+export function autopilotGasFor(candidates: number): bigint {
+  const a = AUTOPILOT;
+  const minGas = a.preloopGas + a.rebalanceGasCap + a.settleReserve + a.postReserve;
+  return a.swapBodyAllowance + minGas + BigInt(Math.max(candidates - 1, 0)) * a.rebalanceGasCap;
+}

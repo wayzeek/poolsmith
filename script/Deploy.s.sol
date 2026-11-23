@@ -13,11 +13,12 @@ import {PoolsmithVault} from "../src/contracts/PoolsmithVault.sol";
 import {PoolsmithZapper} from "../src/contracts/PoolsmithZapper.sol";
 import {IAggregatorV3} from "../src/interfaces/IAggregatorV3.sol";
 import {HookMiner} from "../src/vendor/uniswap-hookminer/HookMiner.sol";
+import {PoolAligner} from "./PoolAligner.sol";
 import {PoolsmithParams} from "./PoolsmithParams.sol";
 
 /// @title Deploy
-/// @notice Deploys the hook at a mined address, the vault (which initialises the pool at the oracle price) and the
-///         zapper on Unichain Sepolia
+/// @notice Deploys the hook at a mined address, the vault (which initialises the pool at the oracle price), the
+///         zapper and the pool aligner on Unichain Sepolia
 /// @dev Run: forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address>
 ///      --broadcast. The sender must be given: the vault's address is predicted from its nonce
 contract Deploy is Script {
@@ -33,7 +34,10 @@ contract Deploy is Script {
     uint24 internal constant OUTSIDE_FEE = 500;
     int24 internal constant OUTSIDE_TICK_SPACING = 10;
 
-    function run() external returns (PoolsmithHook _hook, PoolsmithVault _vault, PoolsmithZapper _zapper) {
+    function run()
+        external
+        returns (PoolsmithHook _hook, PoolsmithVault _vault, PoolsmithZapper _zapper, PoolAligner _aligner)
+    {
         vm.startBroadcast();
         address _deployer = msg.sender;
 
@@ -70,6 +74,9 @@ contract Deploy is Script {
             hooks: IHooks(address(0))
         });
         _zapper = new PoolsmithZapper(_vault, _outside);
+        // Testnet has no arbitrageurs: the keeper's --align mode trades the pool back to the oracle through this, and
+        // offers due strategies to the hook's autopilot in the same swap.
+        _aligner = new PoolAligner(POOL_MANAGER);
         vm.stopBroadcast();
 
         // The app reads these addresses (app/scripts/prepare-data.mjs); the deploy block comes from the broadcast record.
@@ -81,6 +88,7 @@ contract Deploy is Script {
         vm.serializeAddress(_o, "usdcUsdFeed", address(USDC_USD));
         vm.serializeAddress(_o, "hook", address(_hook));
         vm.serializeAddress(_o, "zapper", address(_zapper));
+        vm.serializeAddress(_o, "poolAligner", address(_aligner));
         string memory _out = vm.serializeAddress(_o, "vault", address(_vault));
         // Only a real broadcast records addresses, so a dry run never overwrites the live deployment's file.
         if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) vm.writeJson(_out, "deployments/unichain-sepolia.json");
@@ -88,5 +96,6 @@ contract Deploy is Script {
         console.log("PoolsmithHook  ", address(_hook));
         console.log("PoolsmithVault ", address(_vault));
         console.log("PoolsmithZapper", address(_zapper));
+        console.log("PoolAligner    ", address(_aligner));
     }
 }

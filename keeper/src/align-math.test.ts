@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { alignPlan, backoffMs, insideBand, sqrtFromPriceX96, spendable } from "./align-math.ts";
+import { AUTOPILOT, alignPlan, autopilotGasFor, backoffMs, insideBand, sqrtFromPriceX96, spendable } from "./align-math.ts";
 
 const Q96 = 2n ** 96n;
 /** About $4000 per ETH: 4e-9 USDC raw per wei. */
@@ -55,4 +55,22 @@ test("backoff doubles per failure up to the ceiling", () => {
   assert.equal(backoffMs(1, 1000, 8000), 1000);
   assert.equal(backoffMs(3, 1000, 8000), 4000);
   assert.equal(backoffMs(10, 1000, 8000), 8000);
+});
+
+test("the autopilot gas budget matches AutopilotLib.sol", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sol = readFileSync(new URL("../../src/libraries/AutopilotLib.sol", import.meta.url), "utf8");
+  const constant = (name: string) => {
+    const m = new RegExp(`constant ${name} = ([0-9_]+);`).exec(sol);
+    assert.ok(m, `${name} not found in AutopilotLib.sol`);
+    return BigInt(m[1].replaceAll("_", ""));
+  };
+  assert.equal(constant("MAX_CANDIDATES"), BigInt(AUTOPILOT.maxCandidates));
+  assert.equal(constant("REBALANCE_GAS_CAP"), AUTOPILOT.rebalanceGasCap);
+  assert.equal(constant("SETTLE_RESERVE"), AUTOPILOT.settleReserve);
+  assert.equal(constant("PRELOOP_GAS"), AUTOPILOT.preloopGas);
+  assert.equal(constant("POST_RESERVE"), AUTOPILOT.postReserve);
+  assert.equal(constant("SWAP_BODY_ALLOWANCE"), AUTOPILOT.swapBodyAllowance);
+  assert.equal(autopilotGasFor(1), 1_610_000n);
+  assert.equal(autopilotGasFor(2), 2_460_000n);
 });

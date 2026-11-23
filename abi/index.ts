@@ -104,6 +104,19 @@ export const vaultAbi = [
   },
   {
     "type": "function",
+    "name": "MAX_SWAP_CANDIDATES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "POKE_GAS_OVERHEAD",
     "inputs": [],
     "outputs": [
@@ -130,7 +143,46 @@ export const vaultAbi = [
   },
   {
     "type": "function",
+    "name": "REBALANCE_GAS_CAP",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "SEED_SHARES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SWAP_CANDIDATE_GAS_OVERHEAD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SWAP_SHARED_GAS_OVERHEAD",
     "inputs": [],
     "outputs": [
       {
@@ -757,6 +809,25 @@ export const vaultAbi = [
   },
   {
     "type": "function",
+    "name": "isDue",
+    "inputs": [
+      {
+        "name": "_strategyId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "_due",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "nonceUsed",
     "inputs": [
       {
@@ -778,6 +849,40 @@ export const vaultAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "onSwap",
+    "inputs": [
+      {
+        "name": "_sender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "_ids",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      },
+      {
+        "name": "_rewardInCurrency0",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "_maxReward",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "_reward",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -849,6 +954,50 @@ export const vaultAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "rebalanceOne",
+    "inputs": [
+      {
+        "name": "_id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_sender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "_priceX96",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_rewardInCurrency0",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "_maxReward",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_chargeShared",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "_reward",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -1431,6 +1580,11 @@ export const vaultAbi = [
   },
   {
     "type": "error",
+    "name": "PoolsmithVault_DeltaNotZero",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PoolsmithVault_EthTransferFailed",
     "inputs": []
   },
@@ -1466,7 +1620,22 @@ export const vaultAbi = [
   },
   {
     "type": "error",
+    "name": "PoolsmithVault_NoReward",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PoolsmithVault_NotHook",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PoolsmithVault_NotPoolManager",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PoolsmithVault_NotSelf",
     "inputs": []
   },
   {
@@ -1620,6 +1789,32 @@ export const hookAbi = [
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "AUTOPILOT_MIN_GAS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "AUTOPILOT_POST_RESERVE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -2014,7 +2209,7 @@ export const hookAbi = [
     "name": "afterSwap",
     "inputs": [
       {
-        "name": "",
+        "name": "_sender",
         "type": "address",
         "internalType": "address"
       },
@@ -2051,7 +2246,7 @@ export const hookAbi = [
         ]
       },
       {
-        "name": "",
+        "name": "_params",
         "type": "tuple",
         "internalType": "struct SwapParams",
         "components": [
@@ -2073,12 +2268,12 @@ export const hookAbi = [
         ]
       },
       {
-        "name": "",
+        "name": "_delta",
         "type": "int256",
         "internalType": "BalanceDelta"
       },
       {
-        "name": "",
+        "name": "_hookData",
         "type": "bytes",
         "internalType": "bytes"
       }
@@ -2095,7 +2290,7 @@ export const hookAbi = [
         "internalType": "int128"
       }
     ],
-    "stateMutability": "pure"
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -2733,6 +2928,44 @@ export const hookAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "event",
+    "name": "AutopilotFailed",
+    "inputs": [
+      {
+        "name": "sender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AutopilotSettled",
+    "inputs": [
+      {
+        "name": "sender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "reward",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "rewardInCurrency0",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      }
+    ],
+    "anonymous": false
   },
   {
     "type": "event",
