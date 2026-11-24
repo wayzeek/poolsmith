@@ -17,7 +17,10 @@ import {
   loadFeedUpdatedAt,
   loadPricesAt,
   loadZapPools,
+  loadBlockTimes,
+  loadSwapRebalances,
 } from "./chain-data";
+import { latestRebalances, toMove, type Move } from "./moves.ts";
 import { priceFromX96, sqrtFromPriceX96 } from "./liquidity.ts";
 import { insideBand } from "./band.ts";
 import { looksPushed } from "./pushed.ts";
@@ -171,6 +174,24 @@ export function useWorld() {
     enabled: !!ctx && !!market.data,
     refetchInterval: REFRESH_MS,
     queryFn: () => loadWorld(ctx!.client, ctx!.deployment, ctx!.chainId, market.data!),
+  });
+}
+
+/** A strategy's latest moves, newest first, with when each happened and whether a swap or a `poke` made it. */
+export function useMoves(id: number) {
+  const ctx = useCtx();
+  const world = useWorld();
+  const latest = useMemo(() => latestRebalances(world.data?.rebalances ?? [], id), [world.data, id]);
+  return useQuery({
+    queryKey: ["moves", ctx?.chainId, id, latest.map((l) => `${l.tx}:${l.logIndex}`).join()],
+    enabled: !!ctx && !!world.data,
+    queryFn: async (): Promise<Move[]> => {
+      const [times, inSwap] = await Promise.all([
+        loadBlockTimes(ctx!.client, ctx!.chainId, latest.map((l) => l.block)),
+        loadSwapRebalances(ctx!.client, ctx!.deployment, ctx!.chainId, latest),
+      ]);
+      return latest.map((l) => toMove(l, times.get(l.block) ?? null, inSwap.has(`${l.tx}:${l.logIndex}`)));
+    },
   });
 }
 

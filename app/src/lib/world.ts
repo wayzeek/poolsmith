@@ -1,5 +1,5 @@
 import type { Address, PublicClient } from "viem";
-import { loadAccount, loadAllLogs, loadAllStrategies, loadBlockTimes, loadPricesAt, type DepositLog } from "./chain-data.ts";
+import { loadAccount, loadAllLogs, loadAllStrategies, loadBlockTimes, loadPricesAt, type DepositLog, type RebalanceLog } from "./chain-data.ts";
 import { putInValue } from "./position.ts";
 import type { Deployment } from "./chains.ts";
 import { strategyView, type FeeLog, type Holder, type PriceInputs, type StrategyView } from "./stats.ts";
@@ -12,6 +12,8 @@ export type World = {
   holders: Map<string, Holder>;
   /** Every deposit, keyed the same way. */
   deposits: Map<string, DepositLog[]>;
+  /** Every rebalance of every strategy. */
+  rebalances: RebalanceLog[];
 };
 
 export const accountKey = (id: number, who: string) => `${id}:${who.toLowerCase()}`;
@@ -68,5 +70,5 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
       now,
     ),
   );
-  return { now, views, holders, deposits };
+  return { now, views, holders, deposits, rebalances: logs.rebalances };
 }

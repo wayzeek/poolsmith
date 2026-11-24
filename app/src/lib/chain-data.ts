@@ -73,13 +73,17 @@ type PoolKeyData = { currency0: Address; currency1: Address; fee: number; tickSp
 
 /** The slot a v4 pool's state starts at in the PoolManager's storage (slot 6 holds the pools mapping). */
 function poolStateSlot(key: PoolKeyData): Hex {
-  const poolId = keccak256(
+  return keccak256(concatHex([poolIdOf(key), pad(toHex(6), { size: 32 })]));
+}
+
+/** A v4 pool's id: the hash of its key. */
+function poolIdOf(key: PoolKeyData): Hex {
+  return keccak256(
     encodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "uint24" }, { type: "int24" }, { type: "address" }],
       [key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks],
     ),
   );
-  return keccak256(concatHex([poolId, pad(toHex(6), { size: 32 })]));
 }
 
 /** The pool's current sqrt price, read from the PoolManager's storage (slot 6 holds the pools mapping). Null if unreadable. */
@@ -186,6 +190,20 @@ export async function loadPricesAt(client: PublicClient, d: Deployment, chainId:
   return out;
 }
 
+export type RebalanceLog = {
+  strategyId: number;
+  caller: Address;
+  baseLower: number;
+  baseUpper: number;
+  /** ETH paid to the caller, in wei. */
+  reward0: bigint;
+  /** USDC paid to the caller, in its smallest unit. */
+  reward1: bigint;
+  block: bigint;
+  logIndex: number;
+  tx: Hex;
+};
+
 export type DepositLog = { strategyId: number; account: Address; shares: bigint; amount0: bigint; amount1: bigint; block: bigint };
 
 /** The public RPC refuses eth_getLogs ranges wider than 1000 blocks, so reads are cut into windows this size. */
@@ -253,6 +271,7 @@ export async function loadAllLogs(client: PublicClient, d: Deployment) {
   const deposited = parsed.filter((l) => l.eventName === "Deposited");
   const withdrawn = parsed.filter((l) => l.eventName === "Withdrawn");
   const fees = parsed.filter((l) => l.eventName === "FeesCollected");
+  const rebalanced = parsed.filter((l) => l.eventName === "Rebalanced");
   return {
     names: new Map(forged.map((l) => [Number(l.args.strategyId), l.args.name ?? ""] as const)),
     deposits: deposited.map(
@@ -276,5 +295,55 @@ export async function loadAllLogs(client: PublicClient, d: Deployment) {
       priceX96: l.args.priceX96!,
     })),
     fees: fees.map((l) => ({ strategyId: Number(l.args.strategyId), fee0: l.args.fee0!, fee1: l.args.fee1!, block: l.blockNumber })),
+    rebalances: rebalanced.map(
+      (l): RebalanceLog => ({
+        strategyId: Number(l.args.strategyId),
+        caller: l.args.caller!,
+        baseLower: l.args.baseLower!,
+        baseUpper: l.args.baseUpper!,
+        reward0: l.args.reward0!,
+        reward1: l.args.reward1!,
+        block: l.blockNumber,
+        logIndex: l.logIndex,
+        tx: l.transactionHash,
+      }),
+    ),
   };
+}
+
+
+const swapEvent = parseAbi([
+  "event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)",
+]);
+/** Per transaction, the PoolManager swaps on Poolsmith's pool: where each sits in the receipt and who sent it. */
+const swapsByTx = new Map<string, { logIndex: number; sender: string }[]>();
+
+/**
+ * Which rebalances a swap made on its way through the pool, keyed `${tx}:${logIndex}`. The PoolManager logs a swap before
+ * it calls the hook, and the hook's in-swap rebalance names that swap's sender as its caller, so a rebalance is in a swap
+ * when a swap on Poolsmith's pool by its caller comes before it in the same transaction. (The hook's `AutopilotSettled`
+ * is no test: it is only logged when the swapper was paid.) Receipts are remembered because a mined transaction never
+ * changes.
+ */
+export async function loadSwapRebalances(client: PublicClient, d: Deployment, chainId: number, logs: RebalanceLog[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (logs.length === 0) return out;
+  const poolId = poolIdOf(await client.readContract({ address: d.vault, abi: vaultAbi, functionName: "poolKey" }));
+  await Promise.all(
+    [...new Set(logs.map((l) => l.tx))].map(async (tx) => {
+      const key = `${chainId}:${tx}`;
+      if (!swapsByTx.has(key)) {
+        const r = await client.getTransactionReceipt({ hash: tx });
+        const swaps = parseEventLogs({ abi: swapEvent, logs: r.logs.filter((l) => l.address.toLowerCase() === d.poolManager.toLowerCase()) })
+          .filter((l) => l.args.id.toLowerCase() === poolId.toLowerCase())
+          .map((l) => ({ logIndex: l.logIndex, sender: l.args.sender.toLowerCase() }));
+        swapsByTx.set(key, swaps);
+      }
+    }),
+  );
+  for (const l of logs) {
+    const swaps = swapsByTx.get(`${chainId}:${l.tx}`) ?? [];
+    if (swaps.some((s) => s.logIndex < l.logIndex && s.sender === l.caller.toLowerCase())) out.add(`${l.tx}:${l.logIndex}`);
+  }
+  return out;
 }

@@ -10,6 +10,7 @@ import { Tip } from "../Tip";
 import { BandDiagram, BandPicture, DotChart } from "../DotChart";
 import { BadgeList } from "../Badges";
 import { ReplayWeeks } from "../ReplayWeeks";
+import { Moves } from "../Moves";
 import { strategyBadges } from "@/lib/badges";
 import { BacktestNote, AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { replayWeekLabel } from "../Shell";
@@ -176,6 +177,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
                 {`The band is where money earns fees, set by ${whyBand(replay?.name)}. Moving back re-centres it on the price. The spread keeps the pool working when ETH leaves the band. Rules are fixed for good: a fix would be a new strategy you choose to move to.`}
               </Fold>
             </section>
+            <Moves id={view.id} trigger={fmtPct(t)} />
             <section className="sec">
               <h2>Costs</h2>
               <div className="rows" style={{ marginTop: "var(--s3)" }}>
