@@ -11,7 +11,7 @@ export function fmtUsdc(raw: bigint | number, whole = false): string {
 
 export function fmtPct(x: number): string {
   if (x > 0 && x < 0.1) return String(Number(x.toPrecision(2)));
-  const s = x >= 10 ? x.toFixed(0) : x >= 0.1 ? x.toFixed(1) : x.toFixed(2);
+  const s = x >= 100 ? x.toFixed(0) : x >= 0.1 ? x.toFixed(1) : x.toFixed(2);
   return s.replace(/\.0+$/, "").replace(/(\.\d*?)0+$/, "$1");
 }
 

@@ -153,7 +153,7 @@ export function SmithPage() {
           <>
           <table style={{ marginTop: "var(--s3)" }}>
             <thead>
-              <tr><th>Strategy</th><th className="r">Your money</th><th className="r">vs just holding</th><th className="r">Record</th><th className="r"></th></tr>
+              <tr><th>Strategy</th><th className="r">Return</th><th className="r">vs just holding</th><th className="r">Record</th><th className="r"></th></tr>
             </thead>
             <tbody>
               {row.strategies.map((v) => {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useEffect, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
 import { ActionPanel } from "./ActionPanel";
 import { Hallmark, PieceSprite, Portrait } from "../art";
@@ -69,6 +69,11 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
   const c = s.config;
   const { address } = useWallet();
   const reg = useRegistry();
+  const title = reg.name(view);
+  // The server only knows the id; the name comes from the vault's events, so the tab picks it up once they load.
+  useEffect(() => {
+    document.title = `${title} · Poolsmith`;
+  }, [title]);
   const original = reg.original(view);
   const { deployment, chainId } = useDeployment();
   const ethUsd = useEthUsd();
@@ -143,7 +148,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
             <p className="styleline">{styleLine(c)}</p>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
             <div className="strip strip6">
-              <Stat label="Your money"><Signed value={change?.pct ?? null} /></Stat>
+              <Stat label="Return"><Signed value={change?.pct ?? null} /></Stat>
               <Stat label={<Tip focusable text={HOLDING}><span className="rulename">vs just holding</span></Tip>}><Signed value={shown?.pct ?? null} /></Stat>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
               <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>

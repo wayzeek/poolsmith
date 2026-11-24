@@ -127,7 +127,7 @@ export function Home() {
               {head("tvl", "Deposited", "r")}
               {head("fees7d", "7-day fees", "r")}
               {head("depositors", "Depositors", "r")}
-              {head("change", "Your money", "r")}
+              {head("change", "Return", "r")}
               {head("result", "vs just holding", "r")}
               {head("cut", "Cut", "r")}
             </tr>

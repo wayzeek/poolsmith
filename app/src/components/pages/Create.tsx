@@ -176,6 +176,8 @@ function Inner() {
   );
   const nameOk = name.trim().length > 0;
   const total = amountOk ? (isUsdc ? Number(formatUnits(amountIn!, 6)) : Number(formatEther(amountIn!)) * ethUsd) : 0;
+  // An ETH amount needs the price, which only exists in the browser, so the server and the first client render show a dash.
+  const totalText = !amountOk ? usd(0, 2) : isUsdc || (hydrated && ethUsd > 0) ? usd(total, 2) : "—";
   const fieldNames: Record<RuleKey, string> = { w: "band", t: "moves back when", wait: "wait between moves", max: "moves per day", floor: "safety share", keeper: "gas budget", fee: "creator's cut" };
   const badRules = (Object.keys(parsed.errors) as RuleKey[]).map((k) => fieldNames[k]);
   const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : !amountOk ? `Enter ${isUsdc ? "a USDC" : "an ETH"} amount.` : tooMuch ? "Lower the deposit to what your wallet holds." : !swapped && !split ? (pools.isFetched ? "The pool can't swap that much at a fair price." : "Reading the pool.") : null;
@@ -395,10 +397,10 @@ function Inner() {
                 <div className="sumrows">
                   {swapped ? (
                     <div className="sumrow"><span>You forge with</span><span><M>{`${trim(Number(formatEther(swapped.eth)))} ETH + ${num(Number(formatUnits(swapped.usdc, 6)), 2)} USDC`}</M></span></div>
-                  ) : split ? (
+                  ) : hydrated && split ? (
                     <div className="sumrow"><span>You forge with about</span><span><M>{`${trim(split.eth / 1e18)} ETH + ${num(split.usdc / 1e6, 2)} USDC`}</M></span></div>
                   ) : null}
-                  <div className="sumrow total"><span>Total you put in</span><span><M>{usd(total)}</M></span></div>
+                  <div className="sumrow total"><span>Total you put in</span><span><M>{totalText}</M></span></div>
                 </div>
                 <ul className="forgesum">
                   {summary.map((x) => <li key={x}>{x}</li>)}

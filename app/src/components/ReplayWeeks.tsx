@@ -14,7 +14,7 @@ export function ReplayWeeks({ replay }: { replay: ReplaySummary }) {
         <tr>
           <th>Week</th>
           <th className="r">ETH</th>
-          <th className="r">Your money</th>
+          <th className="r">Return</th>
           <th className="r">vs just holding</th>
         </tr>
       </thead>

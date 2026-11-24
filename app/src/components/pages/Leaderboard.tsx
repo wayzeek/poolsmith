@@ -62,7 +62,7 @@ export function Leaderboard() {
         <table style={{ tableLayout: "fixed" }}>
           {cols}
           <thead>
-            <tr><th>Strategy</th><th>Creator</th><th title="Ranked by vs just holding after 3 weeks of record. Others are listed by vs just holding.">Rank</th><th className="r">Your money</th><th className="r">vs just holding</th><th className="r">Cut</th></tr>
+            <tr><th>Strategy</th><th>Creator</th><th title="Ranked by vs just holding after 3 weeks of record. Others are listed by vs just holding.">Rank</th><th className="r">Return</th><th className="r">vs just holding</th><th className="r">Cut</th></tr>
           </thead>
           <tbody>
             {ranked.map(({ view: v, rank, weeksToGo }) => {
