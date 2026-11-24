@@ -13,6 +13,12 @@ export type SupplyEvent = { block: bigint; logIndex: number } & (
 /** Dollars per $1,000 put in at launch. `band` is the gross gap to holding less the fees, and `cut` is the creator's share. */
 export type Ledger = { worth: number; hold: number; diff: number; diffPct: number; fees: number; band: number; cut: number };
 
+/**
+ * Shares the vault mints at forge but never hands out: it sets totalShares to SEED_SHARES and emits Deposited for
+ * SEED_SHARES - LOCKED_SHARES (PoolsmithVault.sol:53 and :515-527), so a supply walked from events starts this far short.
+ */
+export const LOCKED_SHARES = 1_000_000_000n;
+
 type Ordered = { block: bigint; logIndex: number };
 const byChainOrder = (a: Ordered, b: Ordered) => (a.block !== b.block ? (a.block < b.block ? -1 : 1) : a.logIndex - b.logIndex);
 
@@ -23,6 +29,7 @@ export function launchOf(
   timeAt: (block: bigint) => number,
 ): Launch | null {
   if (deposits.length === 0) return null;
+  // The forge deposit's shares leave out LOCKED_SHARES, which shifts a share's amounts by about 1e-9 of their size.
   const first = [...deposits].sort(byChainOrder)[0];
   const shares = Number(first.shares);
   return { time: timeAt(first.block), eth: Number(first.amount0) / shares, usdc: Number(first.amount1) / shares, price: priceAt(first.block) };
@@ -31,10 +38,11 @@ export function launchOf(
 /**
  * Fees one share has earned since launch, in USDC raw units, valued at today's price. Each fee is split over the supply
  * at the moment it landed. The whole fee counts, including the part routed to the keeper budget, because a share's
- * worth (strategyAssets) counts the budget too.
+ * worth (strategyAssets) counts the budget too. The walk starts from the locked shares, which earn fees even after
+ * every depositor has left.
  */
 export function feesPerShare(events: SupplyEvent[], price: number): number {
-  let supply = 0n;
+  let supply = LOCKED_SHARES;
   let perShare = 0;
   for (const e of [...events].sort(byChainOrder)) {
     if (e.kind !== "fee") supply += e.kind === "deposit" ? e.shares : -e.shares;
@@ -74,7 +82,8 @@ export function valuePerShare(s: Holdings, sqrtPool: number, price: number): num
 
 /**
  * The strategy and holding lines for $1,000 put in at launch, before the cut like the backtest chart. Snapshots are
- * taken in the order given; without any the chart is the straight line from launch to now.
+ * put in time order and any outside launch to now are dropped; without any the chart is the straight line from launch
+ * to now.
  */
 export function recordSeries(
   launch: Launch,
@@ -82,7 +91,8 @@ export function recordSeries(
   now: { time: number; valuePerShare: number; price: number },
 ): { times: number[]; strat: number[]; hold: number[]; putIn: 1000 } {
   const k = 1000 / launchValue(launch);
-  const all = [...points, now];
+  const inSpan = points.filter((p) => p.time >= launch.time && p.time <= now.time).sort((a, b) => a.time - b.time);
+  const all = [...inSpan, now];
   return {
     times: [launch.time, ...all.map((p) => p.time)],
     strat: [1000, ...all.map((p) => p.valuePerShare * k)],

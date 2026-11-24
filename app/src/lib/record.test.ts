@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DepositLog } from "./chain-data.ts";
-import { feesPerShare, launchOf, liveRecord, recordSeries, valuePerShare, type SupplyEvent } from "./record.ts";
+import { feesPerShare, launchOf, LOCKED_SHARES, liveRecord, recordSeries, valuePerShare, type SupplyEvent } from "./record.ts";
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
 const launch = { time: 0, eth: 1e15, usdc: 2e6, price: 2e-9 }; // a share = 0.001 ETH ($2) + $2 = $4 at $2,000
@@ -27,19 +27,29 @@ test("liveRecord returns null without a price", () => assert.equal(liveRecord(la
 test("liveRecord returns null when the launch share was worth nothing", () =>
   assert.equal(liveRecord({ ...launch, eth: 0, usdc: 0 }, { valuePerShare: 4e6, price: 2e-9 }, 0, 0), null));
 
-test("feesPerShare skips fees while supply is zero and follows supply", () => {
-  // fee before any deposit (skipped), deposit 100, fee 10 USDC (0.1/share), deposit 100, fee 10 (0.05/share), withdraw 200, fee 5 (skipped)
-  // Listed out of order: the walk sorts by (block, logIndex). The second fee is paid in ETH: 0.005 ETH is $10 at 2e-9.
+test("feesPerShare follows supply from the locked shares", () => {
+  // Supply starts at LOCKED_SHARES (1e9). Forge deposit 1e9 (supply 2e9), fee 10 USDC (0.005 per share), deposit 2e9
+  // (supply 4e9), fee 0.005 ETH = $10 at 2e-9 (0.0025 per share), withdraw 3e9 (supply 1e9), fee 5 USDC (0.005 per share).
+  // Listed out of order: the walk sorts by (block, logIndex).
   const events: SupplyEvent[] = [
     { kind: "fee", fee0: 0n, fee1: 5_000_000n, block: 9n, logIndex: 0 },
-    { kind: "withdraw", shares: 200n, block: 8n, logIndex: 3 },
+    { kind: "withdraw", shares: 3_000_000_000n, block: 8n, logIndex: 3 },
     { kind: "fee", fee0: 5_000_000_000_000_000n, fee1: 0n, block: 8n, logIndex: 1 },
-    { kind: "deposit", shares: 100n, block: 8n, logIndex: 0 },
+    { kind: "deposit", shares: 2_000_000_000n, block: 8n, logIndex: 0 },
     { kind: "fee", fee0: 0n, fee1: 10_000_000n, block: 5n, logIndex: 7 },
-    { kind: "deposit", shares: 100n, block: 5n, logIndex: 2 },
-    { kind: "fee", fee0: 0n, fee1: 3_000_000n, block: 1n, logIndex: 0 },
+    { kind: "deposit", shares: 1_000_000_000n, block: 5n, logIndex: 2 },
   ];
-  assert.equal(feesPerShare(events, 2e-9), 0.15e6);
+  near(feesPerShare(events, 2e-9), 0.0125);
+});
+
+test("feesPerShare still counts fees over the locked shares once every depositor has withdrawn", () => {
+  const events: SupplyEvent[] = [
+    { kind: "deposit", shares: 4_000_000_000n, block: 1n, logIndex: 0 },
+    { kind: "withdraw", shares: 4_000_000_000n, block: 2n, logIndex: 0 },
+    { kind: "fee", fee0: 0n, fee1: 3_000_000n, block: 3n, logIndex: 0 },
+  ];
+  assert.equal(LOCKED_SHARES, 1_000_000_000n);
+  near(feesPerShare(events, 2e-9), 3e6 / 1e9);
 });
 
 test("launchOf takes the earliest deposit and divides by its shares; null with none", () => {
@@ -98,4 +108,16 @@ test("valuePerShare divides the strategy's worth by its supply, and is 0 with no
   };
   near(valuePerShare(s, 1, 2e-9), 8e6);
   assert.equal(valuePerShare({ ...s, totalShares: 0n }, 1, 2e-9), 0);
+});
+
+test("recordSeries sorts snapshots by time and drops any outside launch to now", () => {
+  const s = recordSeries({ ...launch, time: 10 }, [
+    { time: 70, valuePerShare: 3.6e6, price: 1.8e-9 },
+    { time: 5, valuePerShare: 9e6, price: 9e-9 },
+    { time: 50, valuePerShare: 4.4e6, price: 2e-9 },
+    { time: 120, valuePerShare: 9e6, price: 9e-9 },
+  ], { time: 100, valuePerShare: 4e6, price: 2e-9 });
+  assert.deepEqual(s.times, [10, 50, 70, 100]);
+  [1000, 1100, 900, 1000].forEach((v, i) => near(s.strat[i], v));
+  [1000, 1000, 950, 1000].forEach((v, i) => near(s.hold[i], v));
 });
