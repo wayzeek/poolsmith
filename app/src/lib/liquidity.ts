@@ -38,6 +38,18 @@ export function strategyAssets(s: StrategyData, sqrtP: number): Assets {
   };
 }
 
+/**
+ * The strategy's liquidity that is active at this price: the full-range floor, plus the base and limit positions when
+ * the price sits inside them. This is what the strategy adds to the pool's in-range liquidity.
+ */
+export function inRangeLiquidity(s: StrategyData, sqrtP: number): number {
+  const inside = (lower: number, upper: number) => sqrtP >= sqrtAtTick(lower) && sqrtP < sqrtAtTick(upper);
+  let L = Number(s.floorLiquidity);
+  if (inside(s.baseLower, s.baseUpper)) L += Number(s.baseLiquidity);
+  if (s.limitLiquidity > 0n && inside(s.limitLower, s.limitUpper)) L += Number(s.limitLiquidity);
+  return L;
+}
+
 /** Value in USDC raw units at the oracle price (USDC raw per wei). */
 export function valueOf(a: Assets, pricePerWei: number): number {
   return a.eth * pricePerWei + a.usdc;

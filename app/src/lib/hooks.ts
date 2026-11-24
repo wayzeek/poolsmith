@@ -48,12 +48,35 @@ function useCtx(): Ctx | null {
   return deployment && client ? { chainId, deployment, client } : null;
 }
 
+/** How often the app rereads chain state, in milliseconds. */
+export const REFRESH_MS = 15_000;
+
+/** The shorter of the vault's two feed heartbeats, in seconds; fixed at deployment, so read once. */
+export function useFeedHeartbeat(): number | undefined {
+  const ctx = useCtx();
+  const q = useQuery({
+    queryKey: ["heartbeat", ctx?.chainId],
+    enabled: !!ctx,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const { vaultAbi } = await import("@poolsmith/abi");
+      const [eth, usdc] = await Promise.all(
+        (["ETH_USD_HEARTBEAT", "USDC_USD_HEARTBEAT"] as const).map((functionName) =>
+          ctx!.client.readContract({ address: ctx!.deployment.vault, abi: vaultAbi, functionName }),
+        ),
+      );
+      return Number(eth < usdc ? eth : usdc);
+    },
+  });
+  return q.data;
+}
+
 export function useAccountIn(id: number, who: Address | undefined) {
   const ctx = useCtx();
   return useQuery({
     queryKey: ["account", ctx?.chainId, id, who],
     enabled: !!ctx && !!who,
-    refetchInterval: 15_000,
+    refetchInterval: REFRESH_MS,
     queryFn: () => loadAccount(ctx!.client, ctx!.deployment, id, who!),
   });
 }
@@ -84,7 +107,7 @@ export function useMarket() {
   return useQuery({
     queryKey: ["market", ctx?.chainId],
     enabled: !!ctx,
-    refetchInterval: 15_000,
+    refetchInterval: REFRESH_MS,
     queryFn: async (): Promise<Market | null> => {
       const [oracle, pool, fees] = await Promise.all([
         loadOracle(ctx!.client, ctx!.deployment),
@@ -146,7 +169,7 @@ export function useWorld() {
   return useQuery({
     queryKey: ["world", ctx?.chainId],
     enabled: !!ctx && !!market.data,
-    refetchInterval: 15_000,
+    refetchInterval: REFRESH_MS,
     queryFn: () => loadWorld(ctx!.client, ctx!.deployment, ctx!.chainId, market.data!),
   });
 }
@@ -226,7 +249,7 @@ export function useZapperAllowance() {
     functionName: "allowance",
     args: address && deployment ? [address, deployment.zapper] : undefined,
     chainId,
-    query: { enabled: !!address && !!deployment, refetchInterval: 15_000 },
+    query: { enabled: !!address && !!deployment, refetchInterval: REFRESH_MS },
   });
 }
 
@@ -234,14 +257,14 @@ export function useZapperAllowance() {
 export function useBalances() {
   const { address } = useWallet();
   const { deployment, chainId } = useDeployment();
-  const eth = useBalance({ address, chainId, query: { refetchInterval: 15_000 } });
+  const eth = useBalance({ address, chainId, query: { refetchInterval: REFRESH_MS } });
   const usdc = useReadContract({
     address: deployment?.usdc,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: address ? [address] : undefined,
     chainId,
-    query: { enabled: !!address && !!deployment, refetchInterval: 15_000 },
+    query: { enabled: !!address && !!deployment, refetchInterval: REFRESH_MS },
   });
   return { eth: eth.data?.value, usdc: usdc.data as bigint | undefined };
 }
@@ -252,7 +275,7 @@ export function useZapPools() {
   return useQuery({
     queryKey: ["zapPools", ctx?.chainId],
     enabled: !!ctx,
-    refetchInterval: 15_000,
+    refetchInterval: REFRESH_MS,
     queryFn: () => loadZapPools(ctx!.client, ctx!.deployment),
   });
 }
@@ -267,7 +290,7 @@ export function useUsdcAllowance() {
     functionName: "allowance",
     args: address && deployment ? [address, deployment.vault] : undefined,
     chainId,
-    query: { enabled: !!address && !!deployment, refetchInterval: 15_000 },
+    query: { enabled: !!address && !!deployment, refetchInterval: REFRESH_MS },
   });
 }
 

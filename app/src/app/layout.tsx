@@ -11,7 +11,7 @@ const pixel = Pixelify_Sans({ subsets: ["latin"], weight: ["400"], variable: "--
 
 export const metadata: Metadata = {
   title: { default: "Poolsmith", template: "%s · Poolsmith" },
-  description: "Put ETH and USDC to work under rules nobody can change. The creator of a strategy is paid only if you end up ahead of holding.",
+  description: "Earn on your ETH and USDC, with no manager. An expert sets the rules once and nobody can change them. The expert only earns when you beat just holding.",
 };
 
 export const viewport: Viewport = { themeColor: "#fafaf7" };

@@ -3,11 +3,15 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useConnect, useSwitchChain } from "wagmi";
 import { useWallet } from "@/lib/wallet";
+import { vaultAbi, zapperAbi } from "@poolsmith/abi";
 import { chainById, defaultChainId } from "@/lib/chains";
 import { fmtPct } from "@/lib/format";
 import { useDeployment } from "@/lib/hooks";
 import { ORACLE_DEVIATION } from "@/lib/pushed";
 import { TokenIcon } from "../ui";
+
+/** The zapper's ABI plus the vault's custom errors, so a revert inside the vault still reads by name when the zapper is called. */
+export const zapperCallAbi = [...zapperAbi, ...vaultAbi.filter((x) => x.type === "error")] as const;
 
 export function PriceProtection({ slip, setSlip }: { slip: string; setSlip: (v: string) => void }) {
   const [open, setOpen] = useState(false);

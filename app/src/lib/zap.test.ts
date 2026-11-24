@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { strategyAssets } from "./liquidity.ts";
+import { inRangeLiquidity, strategyAssets } from "./liquidity.ts";
 import type { StrategyData } from "./types.ts";
-import { bandLimit, capacityToLimit, isQuote, isqrt, quoteZap, swapExactIn, type ZapPools, type ZapQuote } from "./zap.ts";
+import { bandLimit, capacityToLimit, isQuote, isWithdrawQuote, isqrt, quoteZap, quoteZapWithdraw, swapExactIn, type WithdrawZapInput, type WithdrawZapQuote, type ZapPools, type ZapQuote } from "./zap.ts";
 
 const Q96 = 2n ** 96n;
 // ETH at $2,000: USDC raw units per wei.
@@ -181,4 +181,80 @@ test("a strategy with nothing to match has no route", () => {
   const empty = { ...strategy, floorLiquidity: 0n, baseLiquidity: 0n } as StrategyData;
   assert.deepEqual(quoteZap({ s: empty, pools, price, priceX96, mode: "usdc", amountIn: 1_000_000n, slipBps: 50 }), { failure: "no-mix" });
   assert.deepEqual(quoteZap({ s: strategy, pools, price, priceX96, mode: "usdc", amountIn: 0n, slipBps: 50 }), { failure: "no-mix" });
+});
+
+// A withdrawal paying out 1 ETH and 2,000 USDC (raw units) before any swap.
+const payout = { payout0: 1e18, payout1: 2000e6 };
+const wq = (over: Partial<WithdrawZapInput> = {}): WithdrawZapQuote => {
+  const q = quoteZapWithdraw({ pools, price, priceX96, oracleFresh: true, output: "usdc", ...payout, removedLiquidity: 0, slipBps: 50, ...over });
+  assert.ok(isWithdrawQuote(q), `expected a quote, got ${JSON.stringify(q, (_, v) => (typeof v === "bigint" ? v.toString() : v))}`);
+  return q;
+};
+
+test("withdrawing into USDC sells the ETH and keeps the USDC; the minimum is the estimate less the protection", () => {
+  const q = wq();
+  // Worth $4,000 before the swap; a small swap in deep pools loses only fees and a little impact.
+  assert.ok(q.out < 4000e6 && q.out > 3995e6, `out ${q.out}`);
+  assert.equal(q.minOut, (BigInt(Math.floor(q.out)) * 9950n) / 10_000n);
+  assert.ok(q.cost > 0 && q.cost < 0.001);
+  assert.equal(q.withinProtection, true);
+  // The Poolsmith leg takes what fits before the band edge; the zapper sends the rest outside (outsideAmount is ignored).
+  const cap = capacityToLimit(pools.inPool, true, fees.sell, Number(bandLimit(priceX96, fees, true)) / 2 ** 96);
+  assert.ok(cap > 0 && cap < 1e18);
+  assert.equal(q.route.inPoolAmount, BigInt(Math.floor(cap)));
+  assert.ok(Math.abs(q.swapped.inPool + q.swapped.outside - 1e18) < 1e6);
+  assert.equal(q.route.inPoolLimit, bandLimit(priceX96, fees, true));
+  assert.equal(q.route.outsideAmount, 0n);
+  assert.equal(q.route.outsideLimit, 0n);
+});
+
+test("withdrawing into ETH sells the USDC", () => {
+  const q = wq({ output: "eth" });
+  assert.ok(q.out < 2e18 && q.out > 1.995e18, `out ${q.out}`);
+  assert.ok(q.route.inPoolAmount > 0n && q.route.inPoolAmount < 2000_000_000n);
+  assert.equal(q.route.inPoolLimit, bandLimit(priceX96, fees, false));
+});
+
+test("a stale price feed sends the whole swap outside, since the zapper refuses the Poolsmith leg", () => {
+  const q = wq({ oracleFresh: false });
+  assert.equal(q.route.inPoolAmount, 0n);
+  assert.equal(q.route.inPoolLimit, 0n);
+  assert.ok(q.swapped.outside > 0);
+});
+
+test("the strategy's own liquidity leaves the pool before the swap, which shrinks the Poolsmith leg", () => {
+  // A pool already at the band edge on the sell side: only liquidity changes what the leg can take.
+  const near: ZapPools = { ...pools, inPool: { sqrt: sqrtP * 1.0002, liquidity: deep } };
+  const before = wq({ pools: near, payout0: 100e18 });
+  const after = wq({ pools: near, payout0: 100e18, removedLiquidity: deep / 2 });
+  assert.ok(after.swapped.inPool < before.swapped.inPool);
+  const gone = wq({ pools: near, payout0: 100e18, removedLiquidity: deep * 2 });
+  assert.equal(gone.swapped.inPool, 0);
+});
+
+test("with no readable outside pool, what the Poolsmith leg cannot take has no route", () => {
+  const alone: ZapPools = { ...pools, outside: null };
+  // 0.1 ETH fits inside the Poolsmith leg; 1 ETH does not.
+  assert.ok(isWithdrawQuote(quoteZapWithdraw({ pools: alone, price, priceX96, oracleFresh: true, output: "usdc", payout0: 0.1e18, payout1: 0, removedLiquidity: 0, slipBps: 50 })));
+  assert.deepEqual(
+    quoteZapWithdraw({ pools: alone, price, priceX96, oracleFresh: true, output: "usdc", ...payout, removedLiquidity: 0, slipBps: 50 }),
+    { failure: "no-depth" },
+  );
+  assert.deepEqual(
+    quoteZapWithdraw({ pools: alone, price, priceX96, oracleFresh: false, output: "usdc", ...payout, removedLiquidity: 0, slipBps: 50 }),
+    { failure: "no-depth" },
+  );
+});
+
+test("a payout already all in the chosen token needs no swap", () => {
+  const q = wq({ payout0: 0 });
+  assert.equal(q.out, 2000e6);
+  assert.equal(q.cost, 0);
+  assert.equal(q.route.inPoolAmount, 0n);
+  assert.deepEqual(quoteZapWithdraw({ pools, price, priceX96, oracleFresh: true, output: "usdc", payout0: 0, payout1: 0, removedLiquidity: 0, slipBps: 50 }), { failure: "no-mix" });
+});
+
+test("in-range liquidity counts the floor always and the base only while the price is inside it", () => {
+  assert.equal(inRangeLiquidity(strategy, sqrtP), Number(strategy.floorLiquidity + strategy.baseLiquidity));
+  assert.equal(inRangeLiquidity(strategy, sqrtP * 2), Number(strategy.floorLiquidity));
 });

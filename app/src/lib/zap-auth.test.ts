@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { concatHex, encodeAbiParameters, hashTypedData, keccak256, stringToHex } from "viem";
-import { AUTH_VALID_SECONDS, DEPOSIT_AUTH_TYPES, authDomain, depositAuth, newNonce, ZERO_ADDRESS } from "./zap-auth.ts";
+import { AUTH_VALID_SECONDS, DEPOSIT_AUTH_TYPES, WITHDRAW_AUTH_TYPES, authDomain, depositAuth, newNonce, withdrawAuth, ZERO_ADDRESS } from "./zap-auth.ts";
 
 const vault = "0x17b4a11Fc70EF7B7632A02f3957C886F613691ac";
 const zapper = "0x3Ab71305d7277644D78a6051ACE255Cc9dDe59d7";
@@ -49,4 +49,34 @@ test("nonces are 256-bit values that do not repeat", () => {
     seen.add(n);
   }
   assert.equal(seen.size, 50);
+});
+
+// The type string AuthLib hashes (WITHDRAW_TYPEHASH).
+const WITHDRAW_TYPE =
+  "WithdrawAuthorization(uint256 strategyId,uint256 shares,address outputToken,uint256 minOut,address recipient,address zapper,uint256 nonce,uint256 deadline)";
+const recipient = "0x00000000000000000000000000000000000000aa";
+
+test("the withdraw typed data hashes to the digest the vault verifies", () => {
+  const auth = withdrawAuth({ strategyId: 2, shares: 500n, usdc, minOut: 9n, recipient, zapper, nonce: 5n, nowSeconds: 1_000 });
+  const viemDigest = hashTypedData({ domain: authDomain(1301, vault), types: WITHDRAW_AUTH_TYPES, primaryType: "WithdrawAuthorization", message: auth });
+  const structHash = keccak256(
+    encodeAbiParameters(
+      [{ type: "bytes32" }, { type: "uint256" }, { type: "uint256" }, { type: "address" }, { type: "uint256" }, { type: "address" }, { type: "address" }, { type: "uint256" }, { type: "uint256" }],
+      [keccak256(stringToHex(WITHDRAW_TYPE)), auth.strategyId, auth.shares, auth.outputToken, auth.minOut, auth.recipient, auth.zapper, auth.nonce, auth.deadline],
+    ),
+  );
+  const domainTypeHash = keccak256(stringToHex("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"));
+  const domain = keccak256(
+    encodeAbiParameters(
+      [{ type: "bytes32" }, { type: "bytes32" }, { type: "bytes32" }, { type: "uint256" }, { type: "address" }],
+      [domainTypeHash, keccak256(stringToHex("Poolsmith")), keccak256(stringToHex("1")), 1301n, vault],
+    ),
+  );
+  assert.equal(viemDigest, keccak256(concatHex(["0x1901", domain, structHash])));
+});
+
+test("receiving ETH names the zero address; the deadline is ten minutes out", () => {
+  const auth = withdrawAuth({ strategyId: 1, shares: 1n, usdc: null, minOut: 0n, recipient, zapper, nonce: 1n, nowSeconds: 3_000.5 });
+  assert.equal(auth.outputToken, ZERO_ADDRESS);
+  assert.equal(auth.deadline, BigInt(3_000 + AUTH_VALID_SECONDS));
 });

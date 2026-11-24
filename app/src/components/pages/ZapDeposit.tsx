@@ -5,7 +5,6 @@ import { erc20Abi, formatEther, formatUnits } from "viem";
 import { useConfig } from "wagmi";
 import { signTypedData } from "wagmi/actions";
 import { useWallet } from "@/lib/wallet";
-import { vaultAbi, zapperAbi } from "@poolsmith/abi";
 import { M } from "../ui";
 import { AUDIT, num, trim, usd } from "@/lib/copy";
 import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, useZapPools, useZapperAllowance } from "@/lib/hooks";
@@ -17,10 +16,7 @@ import { fmtPct } from "@/lib/format";
 import { DEPOSIT_AUTH_TYPES, authDomain, depositAuth, newNonce } from "@/lib/zap-auth";
 import { isQuote, quoteZap } from "@/lib/zap";
 import type { StrategyView } from "@/lib/stats";
-import { PriceProtection, PushedNote, TokenField, usePrimary, type PayToken } from "./panel-parts";
-
-/** The vault's custom errors, so a revert that happens inside the vault still reads by name when the zapper is called. */
-const zapDepositAbi = [...zapperAbi, ...vaultAbi.filter((x) => x.type === "error")] as const;
+import { PriceProtection, PushedNote, TokenField, usePrimary, zapperCallAbi, type PayToken } from "./panel-parts";
 
 // Small, because the outside pool on the testnet holds about 20 USDC: a bigger swap would move its price a lot.
 const DEFAULTS = { usdc: "4", eth: "0.002" };
@@ -107,7 +103,7 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
         });
         const zap = {
           address: zapper,
-          abi: zapDepositAbi,
+          abi: zapperCallAbi,
           functionName: "zapDeposit",
           args: [auth, signature, amountIn, quote.route],
           value: isUsdc ? undefined : amountIn,

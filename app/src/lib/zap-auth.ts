@@ -1,7 +1,7 @@
 import type { Address } from "viem";
 
 /**
- * How long a signed deposit authorisation stays valid: ten minutes, which covers reading the wallet's prompt and the
+ * How long a signed deposit or withdraw authorisation stays valid: ten minutes, which covers reading the wallet's prompt and the
  * confirmation that follows, and leaves a stray signature little time to be of use. The vault also refuses it once
  * its single-use nonce is spent.
  */
@@ -59,6 +59,58 @@ export function depositAuth(p: {
     maxSpend: p.amountIn,
     minAmount0: p.minEth,
     minAmount1: p.minUsdc,
+    nonce: p.nonce,
+    deadline: BigInt(Math.floor(p.nowSeconds) + AUTH_VALID_SECONDS),
+  };
+}
+
+/** Field order and types of AuthLib.WITHDRAW_TYPEHASH. */
+export const WITHDRAW_AUTH_TYPES = {
+  WithdrawAuthorization: [
+    { name: "strategyId", type: "uint256" },
+    { name: "shares", type: "uint256" },
+    { name: "outputToken", type: "address" },
+    { name: "minOut", type: "uint256" },
+    { name: "recipient", type: "address" },
+    { name: "zapper", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+  ],
+} as const;
+
+export type WithdrawAuth = {
+  strategyId: bigint;
+  shares: bigint;
+  outputToken: Address;
+  minOut: bigint;
+  recipient: Address;
+  zapper: Address;
+  nonce: bigint;
+  deadline: bigint;
+};
+
+/**
+ * The authorisation for a withdrawal paid out in one token. `minOut` is the least the recipient's balance of that token
+ * must rise by, so a worse price reverts the whole transaction.
+ */
+export function withdrawAuth(p: {
+  strategyId: number;
+  shares: bigint;
+  /** USDC's address, or null to receive ETH. */
+  usdc: Address | null;
+  minOut: bigint;
+  recipient: Address;
+  zapper: Address;
+  nonce: bigint;
+  nowSeconds: number;
+}): WithdrawAuth {
+  return {
+    strategyId: BigInt(p.strategyId),
+    shares: p.shares,
+    outputToken: p.usdc ?? ZERO_ADDRESS,
+    minOut: p.minOut,
+    recipient: p.recipient,
+    zapper: p.zapper,
     nonce: p.nonce,
     deadline: BigInt(Math.floor(p.nowSeconds) + AUTH_VALID_SECONDS),
   };

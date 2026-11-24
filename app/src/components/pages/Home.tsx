@@ -177,14 +177,14 @@ export function Home() {
     <main id="main">
       <div className="wrap">
         <div className="hero">
-          <h1 className="display">Put ETH and USDC to work under rules nobody can change.</h1>
+          <h1 className="display">Earn on your ETH and USDC, with no manager.</h1>
           <div>
             <button className="stagebtn" onClick={() => setStrike((n) => n + 1)} aria-label="Strike the anvil">
               <StageCanvas kind="home" piece={heroPiece} scale={4} stale={stale} strike={strike} />
             </button>
           </div>
         </div>
-        <p className="catch">You could end up with less than if you&apos;d just kept your ETH and USDC.</p>
+        <p className="catch">An expert sets the rules once and nobody can change them. The expert only earns when you beat just holding.</p>
         <section className="sec" id="strategies">
           {body}
         </section>

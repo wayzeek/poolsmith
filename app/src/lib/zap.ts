@@ -239,3 +239,79 @@ export function quoteZap(input: ZapInput): ZapQuote | { failure: ZapFailure } {
 }
 
 export const isQuote = (q: ZapQuote | { failure: ZapFailure }): q is ZapQuote => "route" in q;
+
+export type WithdrawZapInput = {
+  pools: ZapPools;
+  /** The oracle's price: USDC raw per wei as a number, and as the contract's Q96 value. */
+  price: number;
+  priceX96: bigint;
+  /**
+   * False when the zapper would refuse the Poolsmith leg (no oracle reading, or one older than a heartbeat): the whole
+   * swap then goes through the outside pool.
+   */
+  oracleFresh: boolean;
+  /** The token the depositor receives. */
+  output: "eth" | "usdc";
+  /** The vault's estimated payout after the creator's cut, raw units. */
+  payout0: number;
+  payout1: number;
+  /** In-range liquidity this withdrawal takes out of the Poolsmith pool before the swap runs. */
+  removedLiquidity: number;
+  slipBps: number;
+};
+
+export type WithdrawZapQuote = {
+  route: Route;
+  /** What the depositor is expected to receive, raw units of the output token. */
+  out: number;
+  /** The least the depositor's balance must rise by, which they sign. */
+  minOut: bigint;
+  /** Value paid out against value received, at the oracle price: 0.002 means 0.2% goes to fees and price impact. */
+  cost: number;
+  withinProtection: boolean;
+  swapped: { inPool: number; outside: number };
+};
+
+/**
+ * The route for a withdrawal paid out in one token. The vault pays both tokens to the zapper, which sells the one the
+ * depositor did not pick, through Poolsmith's own pool as far as the no-arbitrage band allows and the plain outside pool
+ * for the rest. The strategy's slice has already left the Poolsmith pool by then, so that pool is read with less
+ * liquidity. The outside leg gets no price limit: the signed minimum bounds the outcome, as `zapWithdraw` expects.
+ */
+export function quoteZapWithdraw(input: WithdrawZapInput): WithdrawZapQuote | { failure: ZapFailure } {
+  const { pools, price, priceX96, oracleFresh, output, payout0, payout1, removedLiquidity, slipBps } = input;
+  const zeroForOne = output === "usdc";
+  const toSell = Math.max(0, zeroForOne ? payout0 : payout1);
+  const kept = Math.max(0, zeroForOne ? payout1 : payout0);
+  const worthIn = payout0 * price + payout1;
+  if (!(worthIn > 0)) return { failure: "no-mix" };
+
+  const inFee = zeroForOne ? pools.fees.sell : pools.fees.buy;
+  const inPool: PoolState = { sqrt: pools.inPool.sqrt, liquidity: Math.max(0, pools.inPool.liquidity - removedLiquidity) };
+  const limitX96 = bandLimit(priceX96, pools.fees, zeroForOne);
+  const limit = Number(limitX96) / Q96_NUM;
+  const x1 = oracleFresh ? Math.min(toSell, capacityToLimit(inPool, zeroForOne, inFee, limit)) : 0;
+  const a = swapExactIn(inPool, zeroForOne, x1, inFee, limit);
+  // The contract sends whatever the Poolsmith leg leaves unswapped through the outside pool too.
+  const x2 = toSell - a.used;
+  if (x2 > 0 && !pools.outside) return { failure: "no-depth" };
+  const b = pools.outside && x2 > 0 ? swapExactIn(pools.outside, zeroForOne, x2, pools.outside.fee) : null;
+
+  const out = kept + a.out + (b?.out ?? 0);
+  if (!Number.isFinite(out) || !Number.isFinite(x1)) return { failure: "no-depth" };
+  const minOut = minusBps(out, slipBps) ?? 0n;
+  const worthOut = zeroForOne ? out : out * price;
+  const cost = Math.max(0, 1 - worthOut / worthIn);
+  const inPoolAmount = BigInt(Math.floor(x1));
+
+  return {
+    route: { inPoolAmount, inPoolLimit: inPoolAmount > 0n ? limitX96 : 0n, outsideAmount: 0n, outsideLimit: 0n },
+    out,
+    minOut,
+    cost,
+    withinProtection: cost <= slipBps / 10_000,
+    swapped: { inPool: a.used, outside: b?.used ?? 0 },
+  };
+}
+
+export const isWithdrawQuote = (q: WithdrawZapQuote | { failure: ZapFailure }): q is WithdrawZapQuote => "route" in q;
