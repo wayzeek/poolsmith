@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { DepositLog } from "./chain-data.ts";
+import { feesPerShare, launchOf, liveRecord, recordSeries, valuePerShare, type SupplyEvent } from "./record.ts";
+
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
+const launch = { time: 0, eth: 1e15, usdc: 2e6, price: 2e-9 }; // a share = 0.001 ETH ($2) + $2 = $4 at $2,000
+
+test("liveRecord: unchanged price and value is level with holding", () => {
+  const r = liveRecord(launch, { valuePerShare: 4e6, price: 2e-9 }, 0, 0)!;
+  near(r.worth, 1000); near(r.hold, 1000); near(r.diff, 0);
+});
+
+test("liveRecord: ETH up 10%, value per share 4.1 USDC, fees 0.04 per share", () => {
+  const r = liveRecord(launch, { valuePerShare: 4.1e6, price: 2.2e-9 }, 0.04e6, 100_000)!; // behind, so no cut
+  near(r.hold, 1050); near(r.worth, 1025); near(r.diff, -25); near(r.fees, 10); near(r.band, -35); near(r.cut, 0);
+  near(r.diffPct, (1025 / 1050 - 1) * 100);
+});
+
+test("liveRecord takes the cut only from a gain over holding", () => {
+  const r = liveRecord(launch, { valuePerShare: 4.4e6, price: 2e-9 }, 0, 100_000)!; // gross 1100, hold 1000, 10% cut
+  near(r.cut, 10); near(r.worth, 1090); near(r.diff, 90); near(r.band, 100);
+});
+
+test("liveRecord returns null once everyone has withdrawn", () => assert.equal(liveRecord(launch, { valuePerShare: 0, price: 2e-9 }, 0, 0), null));
+test("liveRecord returns null without a price", () => assert.equal(liveRecord(launch, { valuePerShare: 4e6, price: 0 }, 0, 0), null));
+test("liveRecord returns null when the launch share was worth nothing", () =>
+  assert.equal(liveRecord({ ...launch, eth: 0, usdc: 0 }, { valuePerShare: 4e6, price: 2e-9 }, 0, 0), null));
+
+test("feesPerShare skips fees while supply is zero and follows supply", () => {
+  // fee before any deposit (skipped), deposit 100, fee 10 USDC (0.1/share), deposit 100, fee 10 (0.05/share), withdraw 200, fee 5 (skipped)
+  // Listed out of order: the walk sorts by (block, logIndex). The second fee is paid in ETH: 0.005 ETH is $10 at 2e-9.
+  const events: SupplyEvent[] = [
+    { kind: "fee", fee0: 0n, fee1: 5_000_000n, block: 9n, logIndex: 0 },
+    { kind: "withdraw", shares: 200n, block: 8n, logIndex: 3 },
+    { kind: "fee", fee0: 5_000_000_000_000_000n, fee1: 0n, block: 8n, logIndex: 1 },
+    { kind: "deposit", shares: 100n, block: 8n, logIndex: 0 },
+    { kind: "fee", fee0: 0n, fee1: 10_000_000n, block: 5n, logIndex: 7 },
+    { kind: "deposit", shares: 100n, block: 5n, logIndex: 2 },
+    { kind: "fee", fee0: 0n, fee1: 3_000_000n, block: 1n, logIndex: 0 },
+  ];
+  assert.equal(feesPerShare(events, 2e-9), 0.15e6);
+});
+
+test("launchOf takes the earliest deposit and divides by its shares; null with none", () => {
+  const dep = (block: bigint, logIndex: number, shares: bigint, amount0: bigint, amount1: bigint): DepositLog => ({
+    strategyId: 1,
+    account: "0x0000000000000000000000000000000000000001",
+    shares,
+    amount0,
+    amount1,
+    block,
+    logIndex,
+  });
+  const deposits = [dep(7n, 0, 1n, 9n, 9n), dep(5n, 4, 10n, 50n, 70n), dep(5n, 2, 1_000n, 1_000_000_000_000_000_000n, 2_000_000_000n)];
+  const prices = new Map([[5n, 2e-9], [7n, 3e-9]]);
+  const times = new Map([[5n, 1_700_000_000], [7n, 1_700_000_100]]);
+  const l = launchOf(deposits, (b) => prices.get(b)!, (b) => times.get(b)!)!;
+  assert.deepEqual(l, { time: 1_700_000_000, eth: 1e15, usdc: 2e6, price: 2e-9 });
+  assert.equal(launchOf([], () => 1, () => 1), null);
+});
+
+test("recordSeries without snapshots is launch to now", () => {
+  const s = recordSeries(launch, [], { time: 100, valuePerShare: 4.1e6, price: 2.2e-9 });
+  assert.deepEqual(s.times, [0, 100]);
+  assert.equal(s.putIn, 1000);
+  near(s.strat[0], 1000); near(s.hold[0], 1000);
+  near(s.strat[1], 1025); near(s.hold[1], 1050);
+  assert.equal(s.strat.length, 2); assert.equal(s.hold.length, 2);
+});
+
+test("recordSeries puts one point per snapshot between launch and now", () => {
+  const s = recordSeries(launch, [{ time: 50, valuePerShare: 4.4e6, price: 2e-9 }, { time: 70, valuePerShare: 3.6e6, price: 1.8e-9 }], {
+    time: 100,
+    valuePerShare: 4e6,
+    price: 2e-9,
+  });
+  assert.deepEqual(s.times, [0, 50, 70, 100]);
+  [1000, 1100, 900, 1000].forEach((v, i) => near(s.strat[i], v));
+  [1000, 1000, 950, 1000].forEach((v, i) => near(s.hold[i], v));
+});
+
+test("valuePerShare divides the strategy's worth by its supply, and is 0 with no shares", () => {
+  // Only idle balances and the keeper budget, so the worth is exact: 0.2 ETH ($400) + $400 over 100 shares.
+  const s = {
+    floorLiquidity: 0n,
+    baseLiquidity: 0n,
+    limitLiquidity: 0n,
+    baseLower: -600,
+    baseUpper: 600,
+    limitLower: 0,
+    limitUpper: 0,
+    idle0: 150_000_000_000_000_000n,
+    idle1: 300_000_000n,
+    budget0: 50_000_000_000_000_000n,
+    budget1: 100_000_000n,
+    totalShares: 100n,
+  };
+  near(valuePerShare(s, 1, 2e-9), 8e6);
+  assert.equal(valuePerShare({ ...s, totalShares: 0n }, 1, 2e-9), 0);
+});

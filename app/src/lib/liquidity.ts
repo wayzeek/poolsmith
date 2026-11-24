@@ -24,8 +24,25 @@ export function amountsForLiquidity(L: number, sqrtP: number, tickLower: number,
 
 export type Assets = { eth: number; usdc: number };
 
+/** The fields that say what a strategy holds; a full StrategyData satisfies it. */
+export type Holdings = Pick<
+  StrategyData,
+  | "floorLiquidity"
+  | "baseLiquidity"
+  | "limitLiquidity"
+  | "baseLower"
+  | "baseUpper"
+  | "limitLower"
+  | "limitUpper"
+  | "idle0"
+  | "idle1"
+  | "budget0"
+  | "budget1"
+  | "totalShares"
+>;
+
 /** Everything a strategy holds, in raw units: three positions, idle balances and the keeper budget. */
-export function strategyAssets(s: StrategyData, sqrtP: number): Assets {
+export function strategyAssets(s: Holdings, sqrtP: number): Assets {
   const [f0, f1] = amountsForLiquidity(Number(s.floorLiquidity), sqrtP, MIN_TICK, MAX_TICK);
   const [b0, b1] = amountsForLiquidity(Number(s.baseLiquidity), sqrtP, s.baseLower, s.baseUpper);
   const [l0, l1] =
