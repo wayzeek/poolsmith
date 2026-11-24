@@ -363,7 +363,7 @@ const rankMaps = new WeakMap<World, Map<string, CreatorRank>>();
 function ranksOf(w: World): Map<string, CreatorRank> {
   let m = rankMaps.get(w);
   if (!m) {
-    m = new Map(creatorRows(w.views).map((c) => [c.address.toLowerCase(), c.rank]));
+    m = new Map(creatorRows(w.views, w.now).map((c) => [c.address.toLowerCase(), c.rank]));
     rankMaps.set(w, m);
   }
   return m;

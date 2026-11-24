@@ -6,7 +6,7 @@ import { splitNumbers } from "@/lib/mono";
 import { explorerOf } from "@/lib/chains";
 import { shortAddress } from "@/lib/format";
 import { tokenSet } from "@/lib/token";
-import { useRegistry } from "@/lib/hooks";
+import { useRegistry, useWorld } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
 import { Portrait, StageCanvas } from "./art";
 import { BadgeRow } from "./Badges";
@@ -317,6 +317,7 @@ export function CreatorCell({ address }: { address: string }) {
  */
 export function StrategyName({ view, link, copyLine, badges }: { view: StrategyView; link?: boolean; copyLine?: boolean; badges?: boolean }) {
   const reg = useRegistry();
+  const now = useWorld().data?.now;
   const original = reg.original(view);
   const name = <bdi>{reg.name(view)}</bdi>;
   return (
@@ -329,7 +330,7 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
         name
       )}
       <span className="sid">#{view.id}</span>
-      {badges ? <BadgeRow ids={strategyBadges(view)} /> : null}
+      {badges && now !== undefined ? <BadgeRow ids={strategyBadges(view, now)} /> : null}
       {copyLine && original ? <span className="sub">Copy of #{original.id}</span> : null}
     </>
   );

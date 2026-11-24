@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MIN_RECORD_WEEKS, WEEK, creatorRows, firstRegistration, displayName, nameLabels, originalOf, rankOf, rankStrategies, strategyView, type StrategyView } from "./stats.ts";
+import { WEEK, countBandMoves, creatorRows, firstRegistration, displayName, isRanked, nameLabels, originalOf, rankOf, rankStrategies, rankedFrom, strategyView, type StrategyView } from "./stats.ts";
 import type { AccountData, StrategyData } from "./types.ts";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
@@ -40,6 +40,8 @@ test("TVL, depositors and open status come from state; result is the holders' ah
       holders: [{ account: addr(2), data: acct(500n, 400_000_000n) }],
       withdrawals: [],
       fees: [],
+      launchedAt: 0,
+      bandMoves: 0,
     },
     market,
     10,
@@ -59,6 +61,8 @@ test("realised withdrawals count: a holder who left behind drags the strategy's 
       // withdrew 90 USDC worth against 100 held: -10
       withdrawals: [{ strategyId: 1, account: addr(3), payout0: 0n, payout1: 90_000_000n, royalty0: 0n, royalty1: 0n, resultVsHold: -10_000_000n, priceX96: 0n }],
       fees: [],
+      launchedAt: 0,
+      bandMoves: 0,
     },
     market,
     10,
@@ -78,6 +82,8 @@ test("fees count only inside the last 7 days and a nobody-measured strategy has 
         { strategyId: 1, fee0: 0n, fee1: 3_000_000n, time: now - 3600 },
         { strategyId: 1, fee0: 0n, fee1: 9_000_000n, time: now - WEEK - 1 },
       ],
+      launchedAt: now - 2 * WEEK,
+      bandMoves: 0,
     },
     market,
     now,
@@ -85,21 +91,52 @@ test("fees count only inside the last 7 days and a nobody-measured strategy has 
   assert.equal(v.fees7d, 3);
   assert.equal(v.resultPct, null);
   assert.equal(v.weeks, 2);
+  assert.equal(v.launchedAt, now - 2 * WEEK);
+  assert.equal(v.bandMoves, 0);
 });
 
-const view = (id: number, smith: number, weeks: number, resultPct: number | null): StrategyView =>
-  ({ id, smith: addr(smith), weeks, resultPct, royaltiesPaid: id, name: `S${id}` }) as unknown as StrategyView;
+const now = 1_800_000_000;
+// A ranked view has been live a week and moved its band once; `live` and `moves` override that.
+const view = (id: number, smith: number, resultPct: number | null, live = WEEK, moves = 1): StrategyView =>
+  ({ id, smith: addr(smith), weeks: Math.floor(live / WEEK), launchedAt: now - live, bandMoves: moves, resultPct, royaltiesPaid: id, name: `S${id}` }) as unknown as StrategyView;
 
-test("leaderboard: ranked only with the minimum record, best result first; the rest say how many weeks to go", () => {
-  const rows = rankStrategies([view(1, 1, MIN_RECORD_WEEKS, -2), view(2, 1, MIN_RECORD_WEEKS + 5, 4), view(3, 2, 1, 50), view(4, 2, 0, null)]);
-  assert.deepEqual(rows.map((r) => [r.view.id, r.rank, r.weeksToGo]), [[2, 1, 0], [1, 2, 0], [3, null, MIN_RECORD_WEEKS - 1], [4, null, MIN_RECORD_WEEKS]]);
+test("isRanked needs a week and a band move", () => {
+  const v = { launchedAt: now - WEEK, bandMoves: 1, resultPct: -1 };
+  assert.equal(isRanked(v, now), true);
+  assert.equal(isRanked({ ...v, bandMoves: 0 }, now), false);
+  assert.equal(isRanked({ ...v, launchedAt: now - WEEK + 1 }, now), false);
+  assert.equal(isRanked({ ...v, resultPct: null }, now), false);
 });
 
-test("creator ranks come only from records: Apprentice, Journeyman, Master", () => {
-  assert.equal(rankOf([view(1, 1, 0, null)]), "Apprentice");
-  assert.equal(rankOf([view(1, 1, MIN_RECORD_WEEKS, -1)]), "Journeyman");
-  assert.equal(rankOf([view(1, 1, 1, 9), view(2, 1, MIN_RECORD_WEEKS, 0.5)]), "Master");
-  const c = creatorRows([view(1, 1, 0, null), view(2, 2, MIN_RECORD_WEEKS, 3), view(3, 1, 0, null)]);
+test("countBandMoves leaves out the forge transaction", () => {
+  const logs = [
+    { strategyId: 1, tx: "0xF0" as const },
+    { strategyId: 1, tx: "0xa1" as const },
+    { strategyId: 1, tx: "0xa2" as const },
+    { strategyId: 2, tx: "0xa3" as const },
+  ];
+  assert.equal(countBandMoves(logs, 1, "0xf0"), 2);
+  assert.equal(countBandMoves(logs, 1, undefined), 3);
+});
+
+test("rankedFrom says when, or that it waits for a move", () => {
+  assert.deepEqual(rankedFrom({ launchedAt: now - 86400, bandMoves: 3, resultPct: 0 }, now), { date: now - 86400 + WEEK });
+  assert.deepEqual(rankedFrom({ launchedAt: now - 2 * WEEK, bandMoves: 0, resultPct: 0 }, now), { afterMove: true });
+  assert.equal(rankedFrom({ launchedAt: now - 2 * WEEK, bandMoves: 1, resultPct: 0 }, now), null);
+});
+
+test("rankStrategies ranks only ranked views, best result first", () => {
+  const rows = rankStrategies([view(1, 1, -2), view(2, 1, 1, 5 * WEEK), view(3, 2, 50, 2 * WEEK, 0)], now);
+  assert.deepEqual(rows.map((r) => [r.view.id, r.rank]), [[2, 1], [1, 2], [3, null]]);
+});
+
+test("rankOf: Journeyman for a ranked strategy behind holding, Master ahead", () => {
+  assert.equal(rankOf([view(1, 1, null, 0, 0)], now), "Apprentice");
+  // ahead of holding, but under a week live: not ranked, so it counts for nothing yet
+  assert.equal(rankOf([view(1, 1, 9, WEEK - 1)], now), "Apprentice");
+  assert.equal(rankOf([view(1, 1, -1)], now), "Journeyman");
+  assert.equal(rankOf([view(1, 1, 9, 2 * WEEK, 0), view(2, 1, 0.5)], now), "Master");
+  const c = creatorRows([view(1, 1, null, 0, 0), view(2, 2, 3), view(3, 1, null, 0, 0)], now);
   assert.deepEqual(c.map((r) => [r.rank, r.strategies.length, r.earned]), [["Master", 1, 2], ["Apprentice", 2, 4]]);
 });
 

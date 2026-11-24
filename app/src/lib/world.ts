@@ -2,7 +2,7 @@ import type { Address, PublicClient } from "viem";
 import { loadAccount, loadAllLogs, loadAllStrategies, loadBlockTimes, loadPricesAt, type DepositLog, type RebalanceLog } from "./chain-data.ts";
 import { putInValue } from "./position.ts";
 import type { Deployment } from "./chains.ts";
-import { strategyView, type FeeLog, type Holder, type PriceInputs, type StrategyView } from "./stats.ts";
+import { countBandMoves, strategyView, type FeeLog, type Holder, type PriceInputs, type StrategyView } from "./stats.ts";
 
 export type World = {
   /** Timestamp of the latest block: "now" for weeks of record and the 7-day fee window. */
@@ -33,12 +33,16 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
   const fees: FeeLog[] = logs.fees.map((f) => ({ strategyId: f.strategyId, fee0: f.fee0, fee1: f.fee1, time: feeTimes.get(f.block) ?? 0 }));
 
   const prices = await loadPricesAt(client, d, chainId, logs.deposits.map((x) => x.block), market.price);
+  const earliest = (blocks: bigint[]) => blocks.reduce((a, b) => (a < b ? a : b));
   const outsideBlock = new Map<number, bigint>();
+  const firstBlock = new Map<number, bigint>();
   for (const s of strategies) {
-    const firsts = logs.deposits.filter((x) => x.strategyId === s.id && x.account.toLowerCase() !== s.smith.toLowerCase()).map((x) => x.block);
-    if (firsts.length) outsideBlock.set(s.id, firsts.reduce((a, b) => (a < b ? a : b)));
+    const mine = logs.deposits.filter((x) => x.strategyId === s.id);
+    const outside = mine.filter((x) => x.account.toLowerCase() !== s.smith.toLowerCase()).map((x) => x.block);
+    if (outside.length) outsideBlock.set(s.id, earliest(outside));
+    if (mine.length) firstBlock.set(s.id, earliest(mine.map((x) => x.block)));
   }
-  const outsideTimes = await loadBlockTimes(client, chainId, [...outsideBlock.values()]);
+  const depositTimes = await loadBlockTimes(client, chainId, [...outsideBlock.values(), ...firstBlock.values()]);
 
   const holders = new Map<string, Holder>();
   await Promise.all(
@@ -64,7 +68,10 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
         holders: [...holders.entries()].filter(([k]) => k.startsWith(`${s.id}:`)).map(([, h]) => h),
         withdrawals: logs.withdrawals.filter((w) => w.strategyId === s.id),
         fees: fees.filter((f) => f.strategyId === s.id),
-        firstOutsideDeposit: outsideBlock.has(s.id) ? (outsideTimes.get(outsideBlock.get(s.id)!) ?? null) : null,
+        firstOutsideDeposit: outsideBlock.has(s.id) ? (depositTimes.get(outsideBlock.get(s.id)!) ?? null) : null,
+        // A missing block time falls back to the forge time, so the age is always a finite number.
+        launchedAt: (firstBlock.has(s.id) ? depositTimes.get(firstBlock.get(s.id)!) : undefined) ?? Number(s.forgedAt),
+        bandMoves: countBandMoves(logs.rebalances, s.id, logs.forgeTx.get(s.id)),
       },
       market,
       now,

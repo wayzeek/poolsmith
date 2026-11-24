@@ -22,7 +22,8 @@ import { num } from "@/lib/copy";
 import { ETH_ICON, USDC_ICON } from "../ui";
 import { replayFor } from "@/lib/replay-match";
 import { backtestSummary, shownChange, shownResult } from "@/lib/results";
-import { creatorRows, MIN_RECORD_WEEKS, RANKS, type CreatorRank } from "@/lib/stats";
+import { liveForText, rankedText } from "@/lib/live-words";
+import { creatorRows, RANKS, rankedFrom, type CreatorRank } from "@/lib/stats";
 import { Tip } from "../Tip";
 import { useTx } from "@/lib/tx-provider";
 import { usdOf } from "@/lib/position";
@@ -65,7 +66,8 @@ export function SmithPage() {
   if (!valid) return <NotFound />;
   if (world.isError) return <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>;
   if (!world.data) return <main id="main"><div className="wrap"><Loading what="creator" /></div></main>;
-  const row = creatorRows(world.data.views).find((c) => c.address.toLowerCase() === addr.toLowerCase());
+  const now = world.data.now;
+  const row = creatorRows(world.data.views, now).find((c) => c.address.toLowerCase() === addr.toLowerCase());
   const slot = pieceSlot(row?.strategies ?? []);
   const bt = backtestSummary((row?.strategies ?? []).map((v) => ({ view: v, replay: replay.data ? replayFor(v.strategy.config, replay.data.data, replay.data.settings) : null })));
   if (!row && !own) return <NotFound />;
@@ -94,7 +96,7 @@ export function SmithPage() {
       fail: "Failed.",
     });
 
-  const sources = new Map([...badgeSources(row?.strategies ?? [])].map(([k, v]) => [k, v.map((s) => ({ id: s.id }))] as const));
+  const sources = new Map([...badgeSources(row?.strategies ?? [], now)].map(([k, v]) => [k, v.map((s) => ({ id: s.id }))] as const));
   const rank = row ? row.rank : null;
   const mine = own && world.data && positions.data ? world.data.views.filter((v) => positions.data!.has(v.id)) : [];
   const invested = mine.reduce((n, v) => n + positions.data!.get(v.id)!.have, 0);
@@ -139,7 +141,7 @@ export function SmithPage() {
 
         <section className="sec">
           <h2>Badges</h2>
-          <BadgeShelf earned={row ? smithBadges(row.strategies) : []} sources={sources} />
+          <BadgeShelf earned={row ? smithBadges(row.strategies, now) : []} sources={sources} />
         </section>
 
         <section className="sec">
@@ -160,6 +162,7 @@ export function SmithPage() {
                 const rp = replay.data ? replayFor(v.strategy.config, replay.data.data, replay.data.settings) : null;
                 const res = shownResult(v, rp);
                 const closed = v.status === "retired";
+                const from = rankedFrom(v, now);
                 return (
                   <tr key={v.id}>
                     <td>
@@ -176,7 +179,10 @@ export function SmithPage() {
                       <Signed value={res?.pct ?? null} />
                       {!bt.all && res?.source === "replay" ? <span className="sub">backtest</span> : null}
                     </td>
-                    <td className="r"><M>{`${v.weeks} of ${MIN_RECORD_WEEKS} weeks`}</M></td>
+                    <td className="r">
+                      {liveForText(Math.max(0, now - v.launchedAt))}
+                      {from ? <span className="sub">{rankedText(from)}</span> : null}
+                    </td>
                     <td className="r">
                       {own ? (
                         <span style={{ display: "inline-flex", gap: "var(--s3)", alignItems: "center" }}>

@@ -204,7 +204,7 @@ export type RebalanceLog = {
   tx: Hex;
 };
 
-export type DepositLog = { strategyId: number; account: Address; shares: bigint; amount0: bigint; amount1: bigint; block: bigint };
+export type DepositLog = { strategyId: number; account: Address; shares: bigint; amount0: bigint; amount1: bigint; block: bigint; logIndex: number };
 
 /** The public RPC refuses eth_getLogs ranges wider than 1000 blocks, so reads are cut into windows this size. */
 const LOG_WINDOW = 1000n;
@@ -274,6 +274,8 @@ export async function loadAllLogs(client: PublicClient, d: Deployment) {
   const rebalanced = parsed.filter((l) => l.eventName === "Rebalanced");
   return {
     names: new Map(forged.map((l) => [Number(l.args.strategyId), l.args.name ?? ""] as const)),
+    /** Each strategy's forge transaction, whose own rebalance places the first band rather than moving it. */
+    forgeTx: new Map(forged.map((l) => [Number(l.args.strategyId), l.transactionHash] as const)),
     deposits: deposited.map(
       (l): DepositLog => ({
         strategyId: Number(l.args.strategyId),
@@ -282,19 +284,23 @@ export async function loadAllLogs(client: PublicClient, d: Deployment) {
         amount0: l.args.amount0!,
         amount1: l.args.amount1!,
         block: l.blockNumber,
+        logIndex: l.logIndex,
       }),
     ),
     withdrawals: withdrawn.map((l) => ({
       strategyId: Number(l.args.strategyId),
       account: l.args.account!,
+      shares: l.args.shares!,
       payout0: l.args.payout0!,
       payout1: l.args.payout1!,
       royalty0: l.args.royalty0!,
       royalty1: l.args.royalty1!,
       resultVsHold: l.args.resultVsHold!,
       priceX96: l.args.priceX96!,
+      block: l.blockNumber,
+      logIndex: l.logIndex,
     })),
-    fees: fees.map((l) => ({ strategyId: Number(l.args.strategyId), fee0: l.args.fee0!, fee1: l.args.fee1!, block: l.blockNumber })),
+    fees: fees.map((l) => ({ strategyId: Number(l.args.strategyId), fee0: l.args.fee0!, fee1: l.args.fee1!, block: l.blockNumber, logIndex: l.logIndex })),
     rebalances: rebalanced.map(
       (l): RebalanceLog => ({
         strategyId: Number(l.args.strategyId),

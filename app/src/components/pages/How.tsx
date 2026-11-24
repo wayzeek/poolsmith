@@ -18,7 +18,6 @@ import { bandLabel, bandPrices, vsHoldingAfterMove } from "@/lib/range";
 import { PRESETS, type PresetKey } from "@/lib/rules-form";
 import { ticksToPct } from "@/lib/rules";
 import { replayFor } from "@/lib/replay-match";
-import { MIN_RECORD_WEEKS } from "@/lib/stats";
 
 const BEHIND_PRESETS: PresetKey[] = ["active", "balanced", "calm"];
 const MOVES = [-10, -2.4, 2.4, 10];
@@ -271,7 +270,7 @@ export function How() {
               <h2>Badges and ranks</h2>
               <p>Badges come only from what happened on-chain. Hover one to see how it&apos;s earned.</p>
               <div className="visual"><BadgeShelf earned={BADGES.map((b) => b.id)} /></div>
-              <p className="lead2">Creators rank up from their strategies&apos; records, and the smith on their profile wears the gear. Strategies are ranked on the leaderboard once they have {MIN_RECORD_WEEKS} weeks of record, because one good week can be luck.</p>
+              <p className="lead2">Creators rank up from their strategies&apos; records, and the smith on their profile wears the gear. Strategies are ranked on the leaderboard once they have been live a week and their band has moved at least once, because a quiet week never tests a band.</p>
               <div className="visual"><RankRows /></div>
               <p className="howcta">
                 <Link className="btn primary" href="/">Choose a strategy</Link>

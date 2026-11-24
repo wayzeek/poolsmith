@@ -61,10 +61,10 @@ function Inner() {
       <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>
     );
   if (!view) return <NotFound />;
-  return <Detail view={view} tab={search.get("tab") === "withdraw" ? "withdraw" : "deposit"} />;
+  return <Detail view={view} now={world.data.now} tab={search.get("tab") === "withdraw" ? "withdraw" : "deposit"} />;
 }
 
-function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["data"]>["views"][number]; tab: "deposit" | "withdraw" }) {
+function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWorld>["data"]>["views"][number]; now: number; tab: "deposit" | "withdraw" }) {
   const s = view.strategy;
   const c = s.config;
   const { address } = useWallet();
@@ -139,7 +139,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
                 ) : view.strategy.isCopy ? (
                   <p className="muted">A copy of an earlier strategy</p>
                 ) : null}
-                <p style={{ marginTop: 4 }}><BadgeList ids={strategyBadges(view)} /></p>
+                <p style={{ marginTop: 4 }}><BadgeList ids={strategyBadges(view, now)} /></p>
               </div>
               <Tip className="piecetip" focusable label="This strategy's piece" text="This strategy's piece, forged from its rules: the longer it is, the wider the band; the thicker, the bigger the safety share. The rest comes from its hallmark.">
                 <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />

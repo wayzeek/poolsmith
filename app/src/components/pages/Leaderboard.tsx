@@ -11,11 +11,11 @@ import { smithBadges } from "@/lib/badges";
 import { BacktestNote, CreatorCell, Signed, StrategyName, Loading, LoadError, M, StateBlock } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
-import { weeksText } from "@/lib/meta";
 import { replayFor } from "@/lib/replay-match";
 import { backtestSummary, shownChange, shownResult } from "@/lib/results";
 import { useReplay, useWorld } from "@/lib/hooks";
-import { creatorRows, rankStrategies } from "@/lib/stats";
+import { rankedText } from "@/lib/live-words";
+import { creatorRows, rankStrategies, rankedFrom } from "@/lib/stats";
 
 export function Leaderboard() {
   const world = useWorld();
@@ -23,8 +23,9 @@ export function Leaderboard() {
   const router = useRouter();
   const [tab, setTab] = useState<"strategies" | "smiths">("strategies");
   const views = world.data?.views;
+  const now = world.data?.now ?? 0;
   const ranked = useMemo(() => {
-    const rows = views ? rankStrategies(views) : [];
+    const rows = views ? rankStrategies(views, now) : [];
     // Unranked strategies follow the ranked ones, ordered by vs holding, replay included, so the list still reads sensibly.
     const by = (r: (typeof rows)[number]) => {
       const rp = replay.data ? replayFor(r.view.strategy.config, replay.data.data, replay.data.settings) : null;
@@ -33,8 +34,8 @@ export function Leaderboard() {
     const ranks = rows.filter((r) => r.rank !== null);
     const rest = rows.filter((r) => r.rank === null).sort((a, b) => by(b) - by(a) || a.view.id - b.view.id);
     return [...ranks, ...rest];
-  }, [views, replay.data]);
-  const creators = useMemo(() => (views ? creatorRows(views) : []), [views]);
+  }, [views, now, replay.data]);
+  const creators = useMemo(() => (views ? creatorRows(views, now) : []), [views, now]);
   const bt = backtestSummary(ranked.map((r) => ({ view: r.view, replay: replay.data ? replayFor(r.view.strategy.config, replay.data.data, replay.data.settings) : null })));
   const slot = pieceSlot(ranked.map((r) => r.view));
   const colsCreators = (
@@ -62,10 +63,10 @@ export function Leaderboard() {
         <table style={{ tableLayout: "fixed" }}>
           {cols}
           <thead>
-            <tr><th>Strategy</th><th>Creator</th><th title="Ranked by vs just holding after 3 weeks of record. Others are listed by vs just holding.">Rank</th><th className="r">Return</th><th className="r">vs just holding</th><th className="r">Cut</th></tr>
+            <tr><th>Strategy</th><th>Creator</th><th title="Ranked once live a week and its band has moved.">Rank</th><th className="r">Return</th><th className="r">vs just holding</th><th className="r">Cut</th></tr>
           </thead>
           <tbody>
-            {ranked.map(({ view: v, rank, weeksToGo }) => {
+            {ranked.map(({ view: v, rank }) => {
               const rp = replay.data ? replayFor(v.strategy.config, replay.data.data, replay.data.settings) : null;
               const res = shownResult(v, rp);
               return (
@@ -73,7 +74,7 @@ export function Leaderboard() {
                   <td><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>
-                    {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{weeksText(weeksToGo)} to go</span>}
+                    {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{rankedText(rankedFrom(v, now))}</span>}
                   </td>
                   <td className="r"><Signed value={shownChange(v, rp)?.pct ?? null} /></td>
                   <td className="r">
@@ -102,7 +103,7 @@ export function Leaderboard() {
               <tr key={c.address} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/smith/${c.address}`)}>
                 <td><div className="cellflex"><Portrait address={c.address} /><Link className="nm nn" href={`/smith/${c.address}`}>{shortAddress(c.address)}</Link></div></td>
                 <td>{c.rank}</td>
-                <td><span className="badges" style={{ marginLeft: 0 }}>{smithBadges(c.strategies).map((id) => <Emblem key={id} id={id} />)}</span></td>
+                <td><span className="badges" style={{ marginLeft: 0 }}>{smithBadges(c.strategies, now).map((id) => <Emblem key={id} id={id} />)}</span></td>
                 <td className="r"><M>{String(c.strategies.length)}</M></td>
                 <td className="r"><M>{usd(c.earned, 2)}</M></td>
               </tr>

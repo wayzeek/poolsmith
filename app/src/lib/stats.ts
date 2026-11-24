@@ -1,16 +1,13 @@
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
+import type { RebalanceLog } from "./chain-data.ts";
 import { estimateExit } from "./exit.ts";
 import { strategyAssets, valueOf, type Assets } from "./liquidity.ts";
 import { ROYALTY_GRACE_AGE } from "./oracle.ts";
+import type { RankedFrom } from "./live-words.ts";
 import { usdOf } from "./position.ts";
 import type { AccountData, StrategyData } from "./types.ts";
 
 export const WEEK = 7 * 24 * 3600;
-/**
- * A strategy needs this many weeks of on-chain record before it is ranked. The rule: one week can be luck, such as a
- * good run in the price, and three is the minimum for a record to say something about the rules.
- */
-export const MIN_RECORD_WEEKS = 3;
 
 export type WithdrawalLog = {
   strategyId: number;
@@ -36,6 +33,10 @@ export type StrategyInputs = {
   fees: FeeLog[];
   /** Unix time of the first deposit by anyone other than the creator, or null if there has been none. */
   firstOutsideDeposit?: number | null;
+  /** Unix time of the strategy's first deposit, or its forge time if there has been none. */
+  launchedAt: number;
+  /** Band moves since forging; see countBandMoves. */
+  bandMoves: number;
 };
 
 /** The price inputs a strategy's figures are valued at. */
@@ -65,6 +66,10 @@ export type StrategyView = {
   /** Whole weeks since the first deposit by someone other than the creator; 0 if there has been none. */
   outsideWeeks: number;
   weeks: number;
+  /** Unix time of the strategy's first deposit, or its forge time if there has been none. */
+  launchedAt: number;
+  /** Times its band has moved since forging, by a keeper or by the autopilot inside a swap. */
+  bandMoves: number;
   /** The depositors' money at the oracle price, used to size the record. */
   held: number;
 };
@@ -132,25 +137,52 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
     changePct: openPut > 0 ? (openWorth / openPut - 1) * 100 : null,
     outsideWeeks: inp.firstOutsideDeposit ? Math.max(0, Math.floor((now - inp.firstOutsideDeposit) / WEEK)) : 0,
     weeks: Math.max(0, Math.floor((now - Number(s.forgedAt)) / WEEK)),
+    launchedAt: inp.launchedAt,
+    bandMoves: inp.bandMoves,
     held: usdOf(held),
   };
 }
 
-export type RankRow = { view: StrategyView; rank: number | null; weeksToGo: number };
+/**
+ * How many times a strategy's band has moved: its rebalances, leaving out the one logged in its forge transaction,
+ * which places the first band rather than moving it. Keeper pokes and in-swap autopilot moves both count.
+ */
+export function countBandMoves(rebalances: Pick<RebalanceLog, "strategyId" | "tx">[], id: number, forgeTx: Hex | undefined): number {
+  const forge = forgeTx?.toLowerCase();
+  return rebalances.filter((r) => r.strategyId === id && r.tx.toLowerCase() !== forge).length;
+}
+
+type RankFacts = Pick<StrategyView, "launchedAt" | "bandMoves" | "resultPct">;
 
 /**
- * Ranks strategies by result vs holding once they have MIN_RECORD_WEEKS of record. Unranked ones follow in id order
- * with the weeks they still need.
+ * A strategy is ranked once it has been live a week and its band has moved, with a result to rank by. A week spans one
+ * full weekday and weekend cycle; the band move guards against luck, since a week when ETH barely moves never tests the
+ * band.
  */
-export function rankStrategies(views: StrategyView[]): RankRow[] {
+export function isRanked(v: RankFacts, now: number): boolean {
+  return now - v.launchedAt >= WEEK && v.bandMoves >= 1 && v.resultPct !== null;
+}
+
+/** When an unranked strategy will be ranked: on a date while under a week live, or after its first band move. */
+export function rankedFrom(v: RankFacts, now: number): RankedFrom {
+  if (isRanked(v, now)) return null;
+  if (now - v.launchedAt < WEEK) return { date: v.launchedAt + WEEK };
+  if (v.bandMoves < 1) return { afterMove: true };
+  return null;
+}
+
+export type RankRow = { view: StrategyView; rank: number | null };
+
+/** Ranks the ranked strategies (see isRanked) by result vs holding. Unranked ones follow in id order. */
+export function rankStrategies(views: StrategyView[], now: number): RankRow[] {
   const ranked = views
-    .filter((v) => v.weeks >= MIN_RECORD_WEEKS && v.resultPct !== null)
+    .filter((v) => isRanked(v, now))
     .sort((a, b) => (b.resultPct as number) - (a.resultPct as number) || a.id - b.id)
-    .map((view, i): RankRow => ({ view, rank: i + 1, weeksToGo: 0 }));
+    .map((view, i): RankRow => ({ view, rank: i + 1 }));
   const rest = views
-    .filter((v) => !(v.weeks >= MIN_RECORD_WEEKS && v.resultPct !== null))
+    .filter((v) => !isRanked(v, now))
     .sort((a, b) => a.id - b.id)
-    .map((view): RankRow => ({ view, rank: null, weeksToGo: Math.max(0, MIN_RECORD_WEEKS - view.weeks) }));
+    .map((view): RankRow => ({ view, rank: null }));
   return [...ranked, ...rest];
 }
 
@@ -166,13 +198,13 @@ export type CreatorRow = {
 };
 
 /**
- * A creator's rank comes only from their strategies' records: Apprentice for having made one, Journeyman for a
- * strategy with MIN_RECORD_WEEKS of record, Master for such a strategy that is ahead of holding after the cut.
+ * A creator's rank comes only from their strategies' records: Apprentice for having made one, Journeyman for a ranked
+ * strategy, Master for a ranked strategy that is ahead of holding after the cut.
  */
-export function rankOf(views: StrategyView[]): CreatorRank {
-  const seasoned = views.filter((v) => v.weeks >= MIN_RECORD_WEEKS);
-  if (seasoned.some((v) => (v.resultPct ?? -1) > 0)) return "Master";
-  if (seasoned.length > 0) return "Journeyman";
+export function rankOf(views: StrategyView[], now: number): CreatorRank {
+  const ranked = views.filter((v) => isRanked(v, now));
+  if (ranked.some((v) => (v.resultPct as number) > 0)) return "Master";
+  if (ranked.length > 0) return "Journeyman";
   return "Apprentice";
 }
 
@@ -181,11 +213,11 @@ const ORDER: CreatorRank[] = ["Master", "Journeyman", "Apprentice"];
 /** The ranks from first to highest, how each is reached (the same rules as rankOf), and the gear its smiths wear. */
 export const RANKS: { name: CreatorRank; rule: string; gear: string }[] = [
   { name: "Apprentice", rule: "Forge a strategy.", gear: "a blue bandana" },
-  { name: "Journeyman", rule: `Have a strategy with ${MIN_RECORD_WEEKS} weeks of record.`, gear: "blue forge goggles" },
-  { name: "Master", rule: `Have a strategy with ${MIN_RECORD_WEEKS} weeks of record that is ahead of holding after the cut.`, gear: "a horned smith's helmet" },
+  { name: "Journeyman", rule: "Have a ranked strategy: live a week, and its band has moved.", gear: "blue forge goggles" },
+  { name: "Master", rule: "Have a ranked strategy that is ahead of holding after the cut.", gear: "a horned smith's helmet" },
 ];
 
-export function creatorRows(views: StrategyView[]): CreatorRow[] {
+export function creatorRows(views: StrategyView[], now: number): CreatorRow[] {
   const by = new Map<string, StrategyView[]>();
   for (const v of views) {
     const k = v.smith.toLowerCase();
@@ -194,7 +226,7 @@ export function creatorRows(views: StrategyView[]): CreatorRow[] {
   return [...by.entries()]
     .map(([k, vs]): CreatorRow => ({
       address: vs[0].smith,
-      rank: rankOf(vs),
+      rank: rankOf(vs, now),
       strategies: vs.sort((a, b) => a.id - b.id),
       earned: vs.reduce((n, v) => n + v.royaltiesPaid, 0),
       bestWeeks: Math.max(...vs.map((v) => v.weeks)),
