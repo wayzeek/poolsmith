@@ -40,9 +40,9 @@ const SUGGESTED_SEED = { ETH: "0.002", USDC: "4" };
 const FIELDS: { items: { k: RuleKey; label: string; unit: string }[] }[] = [
   {
     items: [
-      { k: "t", label: "Move back at", unit: "% off centre" },
-      { k: "wait", label: "Wait", unit: "minutes" },
-      { k: "keeper", label: "Gas share", unit: "% of fees" },
+      { k: "t", label: "Moves back when", unit: "% from the middle" },
+      { k: "wait", label: "Wait between moves", unit: "minutes" },
+      { k: "keeper", label: "Gas budget", unit: "% of fees" },
     ],
   },
 ];
@@ -176,7 +176,7 @@ function Inner() {
   );
   const nameOk = name.trim().length > 0;
   const total = amountOk ? (isUsdc ? Number(formatUnits(amountIn!, 6)) : Number(formatEther(amountIn!)) * ethUsd) : 0;
-  const fieldNames: Record<RuleKey, string> = { w: "band", t: "move back at", wait: "wait", max: "moves per day", floor: "safety share", keeper: "gas share", fee: "creator's cut" };
+  const fieldNames: Record<RuleKey, string> = { w: "band", t: "moves back when", wait: "wait between moves", max: "moves per day", floor: "safety share", keeper: "gas budget", fee: "creator's cut" };
   const badRules = (Object.keys(parsed.errors) as RuleKey[]).map((k) => fieldNames[k]);
   const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : !amountOk ? `Enter ${isUsdc ? "a USDC" : "an ETH"} amount.` : tooMuch ? "Lower the deposit to what your wallet holds." : !swapped && !split ? (pools.isFetched ? "The pool can't swap that much at a fair price." : "Reading the pool.") : null;
   // The vault refuses a forge while the pool sits too far from the market price; nobody signs one that would revert.
@@ -341,7 +341,7 @@ function Inner() {
                 help={EXPLAIN.safety(t.floor)}
                 error={parsed.errors.floor}
               />
-              <Field id="f-fee" label="Creator's cut" value={form.values.fee} unit="% of gains" help={EXPLAIN.cut(t.fee, true)} err={parsed.errors.fee} warn={feeWarn ? feeWarnTxt : undefined} onChange={(v) => setForm((f) => editForm(f, "fee", v))} />
+              <Field id="f-fee" label="Creator's cut" value={form.values.fee} unit="% of gain over holding" help={EXPLAIN.cut(t.fee, true)} err={parsed.errors.fee} warn={feeWarn ? feeWarnTxt : undefined} onChange={(v) => setForm((f) => editForm(f, "fee", v))} />
               <details className="adv" open={advOpen} onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)}>
                 <summary>Advanced</summary>
                 <div className="inner">

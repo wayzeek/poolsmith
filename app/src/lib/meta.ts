@@ -1,4 +1,6 @@
 import { ticksToPct } from "./rules.ts";
+import { sidePct } from "./range.ts";
+import { fmtPct } from "./format.ts";
 import { PRESETS } from "./rules-form.ts";
 import type { ConfigData } from "./types.ts";
 
@@ -14,6 +16,25 @@ export function kindOf(c: ConfigData): "Active" | "Balanced" | "Calm" {
   if (h <= Math.sqrt(PRESETS.active.config.halfWidth * PRESETS.balanced.config.halfWidth)) return "Active";
   if (h <= Math.sqrt(PRESETS.balanced.config.halfWidth * PRESETS.calm.config.halfWidth)) return "Balanced";
   return "Calm";
+}
+
+/**
+ * One plain sentence on how a strategy behaves, for a depositor who will never read its rules. It says only what its rules
+ * set (the band's width and when it moves back) and the trade-off any band of that width has, never a result: narrow
+ * bands earn more while ETH stays inside them and fall behind faster when it moves a lot, wide bands the reverse.
+ */
+export function styleLine(c: ConfigData): string {
+  const { down, up } = sidePct(c.halfWidth);
+  const kind = kindOf(c);
+  const width = kind === "Active" ? "narrow" : kind === "Calm" ? "wide" : "medium";
+  const rules = `Keeps your money in a ${width} price band, about ${fmtPct((down + up) / 2)}% either side of ETH's price, and moves it back when ETH is ${fmtPct(triggerPct(c))}% from the middle.`;
+  const tradeOff =
+    kind === "Active"
+      ? "Earns more while ETH stays inside, and falls behind faster when ETH moves a lot."
+      : kind === "Calm"
+        ? "Earns less, and copes better when ETH moves a lot."
+        : "In between on fees and on risk.";
+  return `${rules} ${tradeOff}`;
 }
 
 /** Where the band's width came from, known only for the two demo strategies; otherwise it is the creator's choice. */

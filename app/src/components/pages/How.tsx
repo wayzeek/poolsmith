@@ -121,11 +121,11 @@ export function How() {
           <div className="howbody">
             <section id="where">
               <h2>Where your money goes</h2>
-              <p>You put ETH and USDC into a strategy. The strategy adds them to a Uniswap pool where traders swap between the two, and every swap pays a fee. Your share of those fees is what you earn.</p>
+              <p>You put ETH, USDC or both into a strategy. The strategy adds them to a Uniswap pool where traders swap between the two, and every swap pays a fee. Your share of those fees is what you earn.</p>
               <div className="rows">
-                <Row k="You deposit">ETH and USDC, in the mix the strategy needs right now.</Row>
+                <Row k="You deposit">ETH, USDC or both. With one token, part of it is swapped into the mix the strategy needs.</Row>
                 <Row k="You earn">A share of every swap fee while ETH trades inside the strategy&apos;s band.</Row>
-                <Row k="You withdraw">Any time from the next block on. You get ETH and USDC back.</Row>
+                <Row k="You withdraw">Any time from the next block on, in ETH, USDC or both.</Row>
               </div>
             </section>
 
@@ -147,7 +147,7 @@ export function How() {
 
             <section id="behind">
               <h2>Why you can end up behind</h2>
-              <p>A band trades against the market. When ETH rises it sells ETH, and when ETH falls it buys. So after a big move you hold less of whatever went up than if you had simply kept your coins. Fees have to make up that gap.</p>
+              <p>A band trades against the market. When ETH rises it sells ETH, and when ETH falls it buys. So after a big move you hold less of whatever went up than if you had simply kept your coins. Fees have to make up that gap. In a week when ETH falls steadily, nearly every strategy ends up behind, so compare a strategy with the others in the same week too, not only with holding.</p>
               <table className="weeks">
                 <thead>
                   <tr>
@@ -200,10 +200,11 @@ export function How() {
 
             <section id="moves">
               <h2>Moving the band</h2>
-              <p>When ETH drifts too far from the middle of the band, the band is moved back around the price and starts earning again. If you were behind holding, moving the band makes that permanent, because the band no longer waits for the price to come back.</p>
+              <p>Nobody manages a strategy, not even its creator. Its rules decide when the band may move, and anyone can then move it. When ETH drifts too far from the middle of the band, the band is moved back around the price and starts earning again. If you were behind holding, moving the band makes that permanent, because the band no longer waits for the price to come back.</p>
               <div className="rows">
-                <Row k="Who moves it">Anyone can. Poolsmith runs a bot that does.</Row>
-                <Row k="When">ETH has passed the strategy&apos;s &quot;move back at&quot; point, the wait since the last move is over, and the daily limit isn&apos;t used up.</Row>
+                <Row k="Who moves it">Anyone, once the rules allow it. No one holds a key that could change a strategy or move it early.</Row>
+                <Row k="During a trade">A trade through the pool can ask to move bands that are due on its way through. A band moves when its strategy&apos;s gas budget can pay the trader for the gas. Poolsmith&apos;s own bot sends these trades today, and anyone else can too.</Row>
+                <Row k="When">ETH has passed the strategy&apos;s &quot;moves back when&quot; point, the wait since the last move is over, and the daily limit isn&apos;t used up.</Row>
                 <Row k="Safety checks">Chainlink&apos;s price is fresh and the pool&apos;s price is close to it. Otherwise the move is refused, so pushing the pool&apos;s price can&apos;t force one.</Row>
                 <Row k="What happens">The band is lifted and placed around the price again. Nothing is swapped. Any leftover token waits just beside the price and fills as traders swap. The safety share stays put.</Row>
                 <Row k="Who pays the gas">The strategy&apos;s gas budget, a small slice of its fees, repays whoever moved it, and only when the band actually moves. The money in the band is never touched.</Row>
@@ -237,10 +238,10 @@ export function How() {
               <div className="rows">
                 <Row k="Band">{ethUsd > 0 ? <span className="n">{`${usd(band.low)} to ${usd(band.high)}`}</span> : null} <span className="note">{bandLabel(a.halfWidth)} around today&apos;s price</span></Row>
                 <Row k="Safety share"><span className="n">{`${fmtPct(a.floorShareE6 / 10_000)}%`}</span> <span className="note">of the money, spread over every price</span></Row>
-                <Row k="Move back at"><span className="n">{`${fmtPct(ticksToPct(a.trigger))}%`}</span> <span className="note">from the middle of the band</span></Row>
+                <Row k="Moves back when"><span className="note">ETH is</span> <span className="n">{`${fmtPct(ticksToPct(a.trigger))}%`}</span> <span className="note">from the middle of the band</span></Row>
                 <Row k="Wait between moves"><span className="n">{cooldownText(a.cooldown)}</span></Row>
                 <Row k="Moves per day"><span className="n">{a.maxRebalancesPerDay}</span> <span className="note">at most</span></Row>
-                <Row k="Gas budget"><span className="n">{`${fmtPct(a.keeperShareE6 / 10_000)}%`}</span> <span className="note">of fees</span></Row>
+                <Row k="Gas budget"><span className="n">{`${fmtPct(a.keeperShareE6 / 10_000)}%`}</span> <span className="note">of fees, to repay whoever moves the band</span></Row>
                 <Row k="Creator's cut"><span className="n">{`${fmtPct(a.royaltyE6 / 10_000)}%`}</span> <span className="note">of your gain over holding</span></Row>
               </div>
             </section>

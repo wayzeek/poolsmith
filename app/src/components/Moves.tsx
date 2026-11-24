@@ -28,7 +28,7 @@ export function Moves({ id, trigger }: { id: number; trigger: string }) {
       ) : !list ? (
         <p className="muted" style={gap}>Loading moves…</p>
       ) : list.length === 0 ? (
-        <p className="muted" style={gap}>{`No moves yet. The band moves back once ETH is ${trigger}% off centre.`}</p>
+        <p className="muted" style={gap}>{`No moves yet. The band moves back once ETH is ${trigger}% from the middle of the band.`}</p>
       ) : (
         <div className="rows" style={gap}>
           {list.map((m) => (
@@ -37,7 +37,7 @@ export function Moves({ id, trigger }: { id: number; trigger: string }) {
         </div>
       )}
       <Fold summary="Who moves the band">
-        Nobody runs this strategy, the creator included. Its rules alone decide when the band may move, and then anyone can move it.
+        Nobody manages this strategy, the creator included. Its rules alone decide when the band may move, and then anyone can move it.
       </Fold>
     </section>
   );

@@ -79,7 +79,7 @@ export function Fold({ summary, children }: { summary: string; children: ReactNo
   );
 }
 
-export function Stat({ label, children, big }: { label: string; children: ReactNode; big?: boolean }) {
+export function Stat({ label, children, big }: { label: ReactNode; children: ReactNode; big?: boolean }) {
   return (
     <div className={`stat${big ? " big" : ""}`}>
       <div className="lbl">{label}</div>

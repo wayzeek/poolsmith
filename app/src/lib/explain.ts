@@ -12,7 +12,7 @@ export const EXPLAIN = {
 
   trigger: (triggerPct: number) => {
     const p = pct(triggerPct);
-    return `${p ? `Once the price feed puts ETH ${p} from the band's centre` : "Once the price feed puts ETH far enough from the band's centre"}, the band can move back around the price. Lower follows ETH more closely.`;
+    return `${p ? `Once the price feed puts ETH ${p} from the middle of the band` : "Once the price feed puts ETH far enough from the middle of the band"}, the band can move back around the price. Lower follows ETH more closely.`;
   },
 
   wait: (minutes: number) => {

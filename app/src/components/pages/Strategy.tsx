@@ -18,7 +18,8 @@ import { CUT_RULE, usd } from "@/lib/copy";
 import { cooldownText, fmtDay } from "@/lib/format";
 import { straightSeries } from "@/lib/dots";
 import { EXPLAIN } from "@/lib/explain";
-import { agoText, bandPct, kindOf, triggerPct, whyBand } from "@/lib/meta";
+import { agoText, bandPct, kindOf, styleLine, triggerPct, whyBand } from "@/lib/meta";
+import { fallingWeekText, fallingWeeks } from "@/lib/market";
 import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import { exampleSeries, shownChange, shownResult } from "@/lib/results";
@@ -82,7 +83,7 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
   const week = replayAll.data ? replayWeekLabel(replayAll.data.data.times) : "";
   const shown = shownResult(view, replay);
   const change = shownChange(view, replay);
-  const kind = kindOf(c);
+  const falling = replay && replayAll.data?.data.summary ? fallingWeeks(replayAll.data.data.summary, replay.name) : [];
   const retired = view.status === "retired";
   const lw = 628;
   const feedAge = feed.data ? Math.floor(Date.now() / 1000) - feed.data : null;
@@ -139,18 +140,23 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
                 <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />
               </Tip>
             </header>
+            <p className="styleline">{styleLine(c)}</p>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
             <div className="strip strip6">
               <Stat label="Your money"><Signed value={change?.pct ?? null} /></Stat>
-              <Stat label="vs just holding"><Signed value={shown?.pct ?? null} /></Stat>
+              <Stat label={<Tip focusable text={HOLDING}><span className="rulename">vs just holding</span></Tip>}><Signed value={shown?.pct ?? null} /></Stat>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
               <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
               <Stat label="Cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
             </div>
             {isReplay ? <BacktestNote weeks={replay?.weeks.length ?? 0} span={week} single /> : null}
+            {shown && shown.pct < 0 ? <p className="note">{`Behind holding${isReplay ? " in the backtest" : ""}. Anyone behind holding pays the creator nothing.`}</p> : null}
             <div style={{ marginTop: "var(--s4)" }}>{chart}</div>
             {replay ? <ReplayWeeks replay={replay} /> : null}
+            {falling.map((f) => (
+              <p key={f.start} className="note">{`Week of ${fmtDay(f.start)}: ${fallingWeekText(f)}`}</p>
+            ))}
             {pos ? (
               <section className="sec">
                 <h2>Your position</h2>
@@ -168,24 +174,23 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
               {replayAll.data ? <BandPicture prices={replayAll.data.data.oracle.map((v) => v / 1e8)} today={price} halfWidth={c.halfWidth} width={lw} /> : <BandDiagram w={w} t={t} price={price} width={lw} halfWidth={c.halfWidth} />}
               <div className="rows" style={{ marginTop: "var(--s2)" }}>
                 <Row k={<RuleName text={EXPLAIN.band()}>Band</RuleName>}><M>{`${usd(band.low)} to ${usd(band.high)}`}</M> <span className="note">{bandLabel(c.halfWidth)}</span></Row>
-                <Row k={<RuleName text={EXPLAIN.trigger(t)}>Move back at</RuleName>}>{`${fmtPct(t)}% off centre`}</Row>
-                <Row k={<RuleName text={EXPLAIN.wait(c.cooldown / 60)}>Wait</RuleName>}>{cooldownText(c.cooldown)}</Row>
+                <Row k={<RuleName text={EXPLAIN.trigger(t)}>Moves back when</RuleName>}>{`ETH is ${fmtPct(t)}% from the middle of the band`}</Row>
+                <Row k={<RuleName text={EXPLAIN.wait(c.cooldown / 60)}>Wait between moves</RuleName>}>{`${cooldownText(c.cooldown)} at least`}</Row>
                 <Row k={<RuleName text={EXPLAIN.moves(c.maxRebalancesPerDay)}>Moves per day</RuleName>}>{`${c.maxRebalancesPerDay} at most`}</Row>
-                <Row k={<RuleName text={EXPLAIN.safety(c.floorShareE6 / 10_000)}>Safety share</RuleName>}>{`${fmtPct(c.floorShareE6 / 10_000)}% across all prices`}</Row>
+                <Row k={<RuleName text={EXPLAIN.safety(c.floorShareE6 / 10_000)}>Safety share</RuleName>}>{`${fmtPct(c.floorShareE6 / 10_000)}% of the money, spread over every price`}</Row>
               </div>
               <Fold summary="Why these rules">
-                {`The band is where money earns fees, set by ${whyBand(replay?.name)}. Moving back re-centres it on the price. The spread keeps the pool working when ETH leaves the band. Rules are fixed for good: a fix would be a new strategy you choose to move to.`}
+                {`The band is where money earns fees, set by ${whyBand(replay?.name)}. Moving it back puts it around the price again. The spread keeps the pool working when ETH leaves the band. Rules are fixed for good: a fix would be a new strategy you choose to move to.`}
               </Fold>
             </section>
             <Moves id={view.id} trigger={fmtPct(t)} />
             <section className="sec">
               <h2>Costs</h2>
               <div className="rows" style={{ marginTop: "var(--s3)" }}>
-                <Row k={<RuleName text={EXPLAIN.cut(c.royaltyE6 / 10_000, false)}>Creator&apos;s cut</RuleName>}><M>{`${fmtPct(c.royaltyE6 / 10_000)}% of gains`}</M></Row>
-                <Row k={<RuleName text={EXPLAIN.gas(c.keeperShareE6 / 10_000)}>Gas share</RuleName>}><M>{`${fmtPct(c.keeperShareE6 / 10_000)}% of fees`}</M></Row>
+                <Row k={<RuleName text={EXPLAIN.cut(c.royaltyE6 / 10_000, false)}>Creator&apos;s cut</RuleName>}><M>{`${fmtPct(c.royaltyE6 / 10_000)}% of your gain over holding`}</M></Row>
+                <Row k={<RuleName text={EXPLAIN.gas(c.keeperShareE6 / 10_000)}>Gas budget</RuleName>}><M>{`${fmtPct(c.keeperShareE6 / 10_000)}% of fees, to repay whoever moves the band`}</M></Row>
                 <Row k="Poolsmith fee">None</Row>
                 <Row k="Exit">Any time</Row>
-                <Row k="Risk">{kind === "Active" ? "Falls behind faster when ETH moves a lot" : kind === "Calm" ? "Earns fewer fees, copes better" : "In between"}</Row>
               </div>
               <Fold summary="How the cut works">{CUT_RULE}</Fold>
             </section>
@@ -211,6 +216,9 @@ function Detail({ view, tab }: { view: NonNullable<ReturnType<typeof useWorld>["
     </main>
   );
 }
+
+const HOLDING =
+  "Compared with simply keeping what went in. For a deposit in one token, that is the mix of ETH and USDC it was swapped into.";
 
 /** A rule's name that explains the rule on hover and keyboard focus. */
 function RuleName({ text, children }: { text: string; children: ReactNode }) {
