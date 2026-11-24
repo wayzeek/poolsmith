@@ -177,14 +177,16 @@ export function Home() {
     <main id="main">
       <div className="wrap">
         <div className="hero">
-          <h1 className="display">Earn on your ETH and USDC, with no manager.</h1>
+          <div>
+            <h1 className="display">Earn on your ETH and USDC, with no manager.</h1>
+            <p className="catch">An expert sets the rules once and nobody can change them. The expert only earns when you beat just holding.</p>
+          </div>
           <div>
             <button className="stagebtn" onClick={() => setStrike((n) => n + 1)} aria-label="Strike the anvil">
               <StageCanvas kind="home" piece={heroPiece} scale={4} stale={stale} strike={strike} />
             </button>
           </div>
         </div>
-        <p className="catch">An expert sets the rules once and nobody can change them. The expert only earns when you beat just holding.</p>
         <section className="sec" id="strategies">
           {body}
         </section>

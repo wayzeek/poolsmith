@@ -322,7 +322,7 @@ td.r,th.r{text-align:right}
 canvas.px4{width:calc(var(--w)*4px)!important;height:calc(var(--h)*4px)!important}
 canvas.px{display:block;image-rendering:pixelated;image-rendering:crisp-edges;width:calc(var(--w)*3px);height:calc(var(--h)*3px)}
 .stage{line-height:0}
-.hero{display:grid;grid-template-columns:minmax(0,1fr) 552px;gap:var(--s5);align-items:end}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 552px;gap:var(--s5);align-items:center}
 .hero h1{max-width:none}
 .preview .stage{margin-bottom:var(--s3)}
 [data-d=mini]{flex:none;line-height:0;display:block}
