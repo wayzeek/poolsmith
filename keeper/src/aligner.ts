@@ -268,6 +268,8 @@ export function startAligner(
       if (prompt) asked = block;
       return;
     }
+    // A prompt that arrives during a failure backoff is dropped, not queued: the next block-driven tick after the
+    // backoff picks the work up.
     if (now < nextTryAt || (!prompt && now - lastCheckAt < config.pollMs)) return;
     busy = true;
     lastCheckAt = now;

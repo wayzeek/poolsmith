@@ -35,7 +35,7 @@ const clock = blockClock([
 test("two WETH-in swaps in one block sum into one sellEth trade with the last row's liquidity", () => {
   const trades = groupByBlock([swap(100, 1, -4000n, 1n * E18, 5n), swap(100, 2, -8000n, 2n * E18, 6n)], clock);
   assert.equal(trades.length, 1);
-  assert.deepEqual(trades[0].sellEth, { amountIn: 3n * E18, liquidity: 6n, moveE6: 0n });
+  assert.deepEqual(trades[0].sellEth, { amountIn: 3n * E18, liquidity: 6n, moveE9: 0n });
   assert.equal(trades[0].buyEth, null);
   assert.equal(trades[0].block, 100);
   assert.equal(trades[0].time, 1_000);
@@ -44,20 +44,20 @@ test("two WETH-in swaps in one block sum into one sellEth trade with the last ro
 test("a block with swaps both ways gives one trade per side", () => {
   const trades = groupByBlock([swap(101, 1, 4000n, -E18, 5n), swap(101, 2, -4000n, E18, 9n), swap(102, 0, 10n, -1n)], clock);
   assert.equal(trades.length, 2);
-  assert.deepEqual(trades[0].buyEth, { amountIn: 4000n, liquidity: 5n, moveE6: 0n });
-  assert.deepEqual(trades[0].sellEth, { amountIn: E18, liquidity: 9n, moveE6: 0n });
+  assert.deepEqual(trades[0].buyEth, { amountIn: 4000n, liquidity: 5n, moveE9: 0n });
+  assert.deepEqual(trades[0].sellEth, { amountIn: E18, liquidity: 9n, moveE9: 0n });
   assert.equal(trades[0].time, 1_012);
-  assert.deepEqual(trades[1].buyEth, { amountIn: 10n, liquidity: 7n, moveE6: 0n });
+  assert.deepEqual(trades[1].buyEth, { amountIn: 10n, liquidity: 7n, moveE9: 0n });
   assert.equal(trades[1].sellEth, null);
 });
 
 // Mainnet's sqrt price is WETH per USDC, so WETH in raises it and lowers ours. Each swap's move is
-// |s^2 - prev^2| / s^2 in millionths, rounded down: 1,000 -> 1,010 is 20,100e6 / 1,020,100 = 19,703;
-// 1,010 -> 1,020 is 20,300e6 / 1,040,400 = 19,511; 1,010 -> 1,000 is 20,100e6 / 1,000,000 = 20,100.
+// |s^2 - prev^2| / s^2 in billionths, rounded down: 1,000 -> 1,010 is 20,100e9 / 1,020,100 = 19,703,950;
+// 1,010 -> 1,020 is 20,300e9 / 1,040,400 = 19,511,726; 1,010 -> 1,000 is 20,100e9 / 1,000,000 = 20,100,000.
 
 test("a one-swap side moves by that swap's own move from the previous row's price", () => {
   const trades = groupByBlock([swap(99, 0, 1n, -1n, 7n, 1000n), swap(100, 0, -4000n, E18, 7n, 1010n)], clock);
-  assert.equal(trades[1].sellEth?.moveE6, 19_703n);
+  assert.equal(trades[1].sellEth?.moveE9, 19_703_950n);
 });
 
 test("two same-direction swaps in one block add their moves", () => {
@@ -65,7 +65,7 @@ test("two same-direction swaps in one block add their moves", () => {
     [swap(99, 0, 1n, -1n, 7n, 1000n), swap(100, 0, -4000n, E18, 7n, 1010n), swap(100, 1, -4000n, E18, 7n, 1020n)],
     clock,
   );
-  assert.equal(trades[1].sellEth?.moveE6, 19_703n + 19_511n);
+  assert.equal(trades[1].sellEth?.moveE9, 19_703_950n + 19_511_726n);
   assert.equal(trades[1].buyEth, null);
 });
 
@@ -79,13 +79,19 @@ test("interleaved buys and sells in one block keep their gross moves apart", () 
     ],
     clock,
   );
-  assert.equal(trades[1].sellEth?.moveE6, 2n * 19_703n);
-  assert.equal(trades[1].buyEth?.moveE6, 20_100n);
+  assert.equal(trades[1].sellEth?.moveE9, 2n * 19_703_950n);
+  assert.equal(trades[1].buyEth?.moveE9, 20_100_000n);
+});
+
+test("a move under a millionth still counts, so tiny swaps are sent", () => {
+  // 1e9 -> 1e9 + 100 in sqrt moves the price by about 2e-7: 199 billionths, which would be 0 in millionths.
+  const trades = groupByBlock([swap(99, 0, 1n, -1n, 7n, 10n ** 9n), swap(100, 0, -1n, 1n, 7n, 10n ** 9n + 100n)], clock);
+  assert.equal(trades[1].sellEth?.moveE9, 199n);
 });
 
 test("the first swap in the files has no previous row, so it moves 0", () => {
   const trades = groupByBlock([swap(100, 0, -4000n, E18, 7n, 1010n), swap(100, 1, -4000n, E18, 7n, 1020n)], clock);
-  assert.equal(trades[0].sellEth?.moveE6, 19_511n);
+  assert.equal(trades[0].sellEth?.moveE9, 19_511_726n);
 });
 
 test("loadSwaps reads mainnet's post-swap sqrt price", () => {

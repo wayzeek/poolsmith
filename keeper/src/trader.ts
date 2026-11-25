@@ -41,7 +41,7 @@ import {
   scale,
 } from "./replay-feed.ts";
 import { GAS_RESERVE_FACTOR, alignRequest, approveAligner, encodeAlign, gasCost, paidFor, poolSwap, sendAlign, simulateAlign } from "./send.ts";
-import { BACKSTOP_E6, followLimit } from "./trader-math.ts";
+import { BACKSTOP_E9, followLimit } from "./trader-math.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 /** The swap files, one a week; each has its block,timestamp points beside it as `<file>.blocks.csv`. */
@@ -70,18 +70,20 @@ const eth = (n: bigint) => `${Number(n) / 1e18} ETH`;
 const usdc = (n: bigint) => `${Number(n) / 1e6} USDC`;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/**
- * `dryRun` reads and simulates but sends nothing and writes no cursor. `afterTrade`, when given, is called with the
- * block of each trade's receipt (the aligner's `alignNow`), so the pool is pulled back without waiting for its poll.
- */
-export function startTrader(
-  config: Config,
-  publicClient: PublicClient,
-  account: Account,
-  dryRun: boolean,
-  opts: Caps,
-  afterTrade?: (block: bigint) => void,
-) {
+/** How the trader runs: its own account, whether it only simulates, its caps, and what to call after each trade. */
+export type TraderOptions = {
+  account: Account;
+  /** Reads and simulates but sends nothing and writes no cursor. */
+  dryRun: boolean;
+  caps: Caps;
+  /**
+   * Called with the block of each trade's receipt (the aligner's `alignNow`), so the pool is pulled back without
+   * waiting for the aligner's poll.
+   */
+  afterTrade?: (block: bigint) => void;
+};
+
+export function startTrader(config: Config, publicClient: PublicClient, { account, dryRun, caps, afterTrade }: TraderOptions) {
   const { chain, vault } = config;
   if (!config.aligner) throw new Error("--trade needs an aligner: set ALIGNER, or add poolAligner to the deployment file");
   const aligner: Address = config.aligner;
@@ -178,7 +180,7 @@ export function startTrader(
       readPoolState(publicClient, s.manager, s.slot),
     ]);
     const scaled = scale(side.amountIn, pool.liquidity, side.liquidity);
-    const cap = sellEth ? opts.maxEth : opts.maxUsdc;
+    const cap = sellEth ? caps.maxEth : caps.maxUsdc;
     const want = scaled < cap ? scaled : cap;
     if (want === 0n) {
       log(`${label}: ${fmt(side.amountIn)} on mainnet scales to nothing at our liquidity; skipped`);
@@ -188,13 +190,13 @@ export function startTrader(
       log(`${label}: oracle has no fresh price, so there is no backstop to limit the trade; skipped`);
       return true;
     }
-    if (side.moveE6 === 0n) {
+    if (side.moveE9 === 0n) {
       log(`${label}: mainnet's price did not move on this side, so there is no move to follow; skipped`);
       return true;
     }
-    const limit = followLimit(pool.sqrtX96, priceX96, side.moveE6, sellEth);
+    const limit = followLimit(pool.sqrtX96, priceX96, side.moveE9, sellEth);
     if (limit === null) {
-      log(`${label}: pool ${dollars(pool.sqrtX96)} is already at or past the ${Number(BACKSTOP_E6) / 10_000}% backstop on this side; skipped`);
+      log(`${label}: pool ${dollars(pool.sqrtX96)} is already at or past the ${Number(BACKSTOP_E9) / 10_000_000}% backstop on this side; skipped`);
       return true;
     }
 
@@ -224,7 +226,7 @@ export function startTrader(
 
     const scaling = `mainnet ${fmt(side.amountIn)} scaled by liquidity ${pool.liquidity} / ${side.liquidity}`;
     const offered = due.length > 0 ? `, offering strategies ${due.join(" and ")} to the autopilot` : "";
-    const plan = `${fmt(amountIn)} (${scaling}), limit ${dollars(limit)} (mainnet moved ${Number(side.moveE6) / 100} bps; pool ${dollars(pool.sqrtX96)}, oracle ${dollars(sqrtFromPriceX96(priceX96))})${offered}`;
+    const plan = `${fmt(amountIn)} (${scaling}), limit ${dollars(limit)} (mainnet moved ${Number(side.moveE9) / 100_000} bps; pool ${dollars(pool.sqrtX96)}, oracle ${dollars(sqrtFromPriceX96(priceX96))})${offered}`;
 
     let approvedAt: bigint | undefined;
     if (!sellEth) {
@@ -334,7 +336,7 @@ export function startTrader(
   const first = trades[cursor.index];
   log(
     `trader ${account.address} on: replaying ${trades.length} mainnet trades from block ${first.block} (trade ${cursor.index + 1}), median gap ${gap.toFixed(1)}s, ` +
-      `at most ${eth(opts.maxEth)} or ${usdc(opts.maxUsdc)} a trade, through PoolAligner ${aligner}${dryRun ? " (dry run, sends nothing)" : ""}`,
+      `at most ${eth(caps.maxEth)} or ${usdc(caps.maxUsdc)} a trade, through PoolAligner ${aligner}${dryRun ? " (dry run, sends nothing)" : ""}`,
   );
   void run().catch((e) => {
     log(`trader stopped on an unexpected error: ${shortMessage(e)}`);

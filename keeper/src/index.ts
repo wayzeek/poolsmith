@@ -69,4 +69,4 @@ if (account) {
   startKeeper(config, client, account, dryRun);
 }
 else log("keeper off (--no-keeper): indexing, snapshotting and serving only");
-if (trader && tradeSettings) startTrader(config, client, trader, dryRun, tradeSettings, alignNow);
+if (trader && tradeSettings) startTrader(config, client, { account: trader, dryRun, caps: tradeSettings, afterTrade: alignNow });

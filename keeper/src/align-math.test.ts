@@ -128,7 +128,7 @@ test("the outside pool is aligned once it is further than its fee above or below
   const below = outsidePlan(at(999_500n), oracle, 450n);
   assert.equal(below?.limitSqrtX96, bandEdges(oracle, fee)?.lower);
   assert.equal(insideBand(below!.limitSqrtX96, oracle, fee), true);
-  assert.equal(outsidePlan(at(999_500n), oracle, 450n)?.zeroForOne, false);
+  assert.equal(below?.zeroForOne, false);
 });
 
 test("the outside pool 33% above the oracle sells ETH down to its fee above the oracle", () => {
