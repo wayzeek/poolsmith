@@ -21,6 +21,7 @@ import { estimateL1Fee } from "viem/op-stack";
 import type { PoolKey } from "./pool.ts";
 
 export const alignerAbi = parseAbi([
+  "function align((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bool zeroForOne, uint256 maxIn, uint160 sqrtPriceLimitX96) payable returns (uint256 amountIn, uint256 amountOut)",
   "function alignAndRebalance((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bool zeroForOne, uint256 maxIn, uint160 sqrtPriceLimitX96, uint256[] strategyIds) payable returns (uint256 amountIn, uint256 amountOut)",
 ]);
 const managerEventsAbi = parseAbi([
@@ -57,10 +58,40 @@ export function alignRequest(aligner: Address, account: Account, a: AlignArgs, g
     account,
   };
 }
-export type AlignRequest = ReturnType<typeof alignRequest>;
+
+/** The plain `align` call, for a pool with no strategies to offer: no ids and no autopilot gas, the node estimates. */
+export function plainAlignRequest(aligner: Address, account: Account, a: Omit<AlignArgs, "due">) {
+  return {
+    address: aligner,
+    abi: alignerAbi,
+    functionName: "align" as const,
+    args: [a.key, a.zeroForOne, a.amount, a.limit] as const,
+    value: a.zeroForOne ? a.amount : 0n,
+    gas: undefined,
+    account,
+  };
+}
+
+export type AlignRequest = ReturnType<typeof alignRequest> | ReturnType<typeof plainAlignRequest>;
 
 export function encodeAlign(request: AlignRequest): Hex {
-  return encodeFunctionData({ abi: alignerAbi, functionName: "alignAndRebalance", args: request.args });
+  return request.functionName === "align"
+    ? encodeFunctionData({ abi: alignerAbi, functionName: "align", args: request.args })
+    : encodeFunctionData({ abi: alignerAbi, functionName: "alignAndRebalance", args: request.args });
+}
+
+// The two calls differ in their arguments, so each call to viem narrows on the function name.
+function simulateOne(client: PublicClient, request: AlignRequest, blockNumber: bigint | undefined) {
+  return request.functionName === "align"
+    ? client.simulateContract({ ...request, blockNumber })
+    : client.simulateContract({ ...request, blockNumber });
+}
+
+/** The node's gas estimate for the call, at `blockNumber` or the latest block. */
+export function estimateAlignGas(client: PublicClient, request: AlignRequest, blockNumber?: bigint): Promise<bigint> {
+  return request.functionName === "align"
+    ? client.estimateContractGas({ ...request, blockNumber })
+    : client.estimateContractGas({ ...request, blockNumber });
 }
 
 /** The L2 gas and L1 data fee of a call, in wei, at the current gas price. */
@@ -98,8 +129,8 @@ export async function simulateAlign(
   const giveUpAt = Date.now() + giveUpMs;
   for (;;) {
     try {
-      const { result } = await client.simulateContract({ ...request, blockNumber });
-      const gas = dryRun ? undefined : (request.gas ?? (await client.estimateContractGas({ ...request, blockNumber })));
+      const { result } = await simulateOne(client, request, blockNumber);
+      const gas = dryRun ? undefined : (request.gas ?? (await estimateAlignGas(client, request, blockNumber)));
       return { result, gas };
     } catch (e) {
       const behind = e instanceof BaseError && e.walk((x) => x instanceof ResourceNotFoundRpcError) !== null;
@@ -117,7 +148,10 @@ export async function sendAlign(
   request: AlignRequest,
   gas: bigint | undefined,
 ): Promise<TransactionReceipt> {
-  const hash = await walletClient.writeContract({ ...request, gas, chain });
+  const hash =
+    request.functionName === "align"
+      ? await walletClient.writeContract({ ...request, gas, chain })
+      : await walletClient.writeContract({ ...request, gas, chain });
   return client.waitForTransactionReceipt({ hash });
 }
 

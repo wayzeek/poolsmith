@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AUTOPILOT, alignPlan, autopilotGasFor, backoffMs, insideBand, sqrtFromPriceX96, spendable } from "./align-math.ts";
+import { AUTOPILOT, alignPlan, autopilotGasFor, backoffMs, insideBand, outsidePlan, sqrtFromPriceX96, spendable } from "./align-math.ts";
 
 const Q96 = 2n ** 96n;
 /** About $4000 per ETH: 4e-9 USDC raw per wei. */
@@ -73,4 +73,28 @@ test("the autopilot gas budget matches AutopilotLib.sol", async () => {
   assert.equal(constant("SWAP_BODY_ALLOWANCE"), AUTOPILOT.swapBodyAllowance);
   assert.equal(autopilotGasFor(1), 1_610_000n);
   assert.equal(autopilotGasFor(2), 2_460_000n);
+});
+
+test("the outside pool is left alone within its own fee of the oracle, on either side", () => {
+  assert.equal(outsidePlan(at(1_000_400n), oracle, 450n), null);
+  assert.equal(outsidePlan(at(999_600n), oracle, 450n), null);
+});
+
+test("the outside pool is aligned once it is further than its fee above or below the oracle", () => {
+  const above = outsidePlan(at(1_000_500n), oracle, 450n);
+  assert.equal(above?.zeroForOne, true);
+  assert.equal(above?.limitSqrtX96, sqrtFromPriceX96(oracle));
+  assert.equal(outsidePlan(at(999_500n), oracle, 450n)?.zeroForOne, false);
+});
+
+test("the outside pool 33% above the oracle sells ETH down to the oracle's sqrt price", () => {
+  const plan = outsidePlan(at(1_330_000n), oracle, 450n);
+  assert.equal(plan?.zeroForOne, true);
+  assert.equal(plan?.limitSqrtX96, sqrtFromPriceX96(oracle));
+});
+
+test("outsidePlan is alignPlan with the pool's fee on both sides", () => {
+  for (const ppm of [990_000n, 999_500n, 1_000_300n, 1_001_000n]) {
+    assert.deepEqual(outsidePlan(at(ppm), oracle, 450n), alignPlan(at(ppm), oracle, { sell: 450n, buy: 450n }));
+  }
 });

@@ -125,6 +125,7 @@ contract DeployOutsidePool is Script {
         vm.serializeAddress(_o, "ethUsdFeed", vm.parseJsonAddress(_dep, ".ethUsdFeed"));
         vm.serializeAddress(_o, "usdcUsdFeed", vm.parseJsonAddress(_dep, ".usdcUsdFeed"));
         vm.serializeAddress(_o, "hook", vm.parseJsonAddress(_dep, ".hook"));
+        vm.serializeAddress(_o, "poolAligner", vm.parseJsonAddress(_dep, ".poolAligner"));
         vm.serializeAddress(_o, "zapper", address(_zapper));
         string memory _out = vm.serializeAddress(_o, "vault", address(_vault));
         if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) vm.writeJson(_out, _file);

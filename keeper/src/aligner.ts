@@ -10,15 +10,29 @@
 // back to the oracle re-centres them too and the keeper is paid back their gas. That needs an explicit gas limit
 // (AutopilotLib.gasFor): an estimate would land on the hook's skip path.
 //
+// The outside pool the zapper swaps through is aligned too, after the Poolsmith pool in the same round: a plain pool
+// with no strategies, so it trades through PoolAligner.align under the same caps and offers nothing to an autopilot.
+//
 // Env: ALIGN_MAX_ETH (decimal ETH), ALIGN_MAX_USDC (decimal USDC), ALIGNER (PoolAligner address; default the
 // deployment file's poolAligner).
 import { createWalletClient, erc20Abi, http, type Account, type Address, type Hex, type PublicClient } from "viem";
-import { hookAbi, vaultAbi } from "@poolsmith/abi";
-import { MAX_ORACLE_AGE_E6, alignPlan, autopilotGasFor, backoffMs, spendable } from "./align-math.ts";
+import { hookAbi, vaultAbi, zapperAbi } from "@poolsmith/abi";
+import { MAX_ORACLE_AGE_E6, alignPlan, autopilotGasFor, backoffMs, outsidePlan, spendable } from "./align-math.ts";
 import { log, readCaps, shortMessage, type Caps, type Config } from "./config.ts";
 import { dueStrategies, setAsideSkipped, type SetAside } from "./due.ts";
 import { dollars, poolIdOf, poolSlot, readPoolSqrt, type PoolKey } from "./pool.ts";
-import { GAS_RESERVE_FACTOR, alignRequest, approveAligner, encodeAlign, gasCost, poolSwap, sendAlign, simulateAlign } from "./send.ts";
+import {
+  GAS_RESERVE_FACTOR,
+  alignRequest,
+  approveAligner,
+  encodeAlign,
+  estimateAlignGas,
+  gasCost,
+  plainAlignRequest,
+  poolSwap,
+  sendAlign,
+  simulateAlign,
+} from "./send.ts";
 
 /** First wait after a failed alignment, and the longest. */
 const BACKOFF_BASE_MS = 15_000;
@@ -48,13 +62,18 @@ export function startAligner(
   let failures = 0;
   let nextTryAt = 0;
   let lastCheckAt = 0;
-  let lastNote = "";
-  let setup: { key: PoolKey; poolId: Hex; slot: Hex; manager: Address; hook: Address; usdc: Address } | undefined;
+  // The last waiting reason said for each pool (keyed by its log label), so one pool's silence does not repeat the other's.
+  const lastNotes = new Map<string, string>();
+  let setup: { key: PoolKey; poolId: Hex; slot: Hex; manager: Address; hook: Address } | undefined;
+  // The outside pool, read once from the zapper: undefined until read, null when it could not be (then it is skipped).
+  let outside: PoolTarget | null | undefined;
+  let outsideFailures = 0;
+  let outsideNextTryAt = 0;
 
   // Says a waiting reason once per change rather than every poll.
-  function note(message: string) {
-    if (message === lastNote) return;
-    lastNote = message;
+  function noteFor(label: string, message: string) {
+    if (message === (lastNotes.get(label) ?? "")) return;
+    lastNotes.set(label, message);
     log(message);
   }
 
@@ -65,12 +84,23 @@ export function startAligner(
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "POOL_MANAGER" }),
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "HOOK" }),
     ]);
-    setup = { key, poolId: poolIdOf(key), slot: poolSlot(key), manager, hook, usdc: key.currency1 };
+    setup = { key, poolId: poolIdOf(key), slot: poolSlot(key), manager, hook };
     return setup;
   }
 
-  function poolSqrt(s: NonNullable<typeof setup>): Promise<bigint> {
-    return readPoolSqrt(publicClient, s.manager, s.slot);
+  // The outside pool's key from the zapper, read once. A deployment without a zapper, or a failed read, is said once and
+  // the aligner runs on without the outside pass.
+  async function loadOutside(): Promise<PoolTarget | null> {
+    if (outside !== undefined) return outside;
+    try {
+      if (!config.zapper) throw new Error("no zapper in the deployment file");
+      const key = await publicClient.readContract({ address: config.zapper, abi: zapperAbi, functionName: "outsideKey" });
+      outside = { key, poolId: poolIdOf(key), slot: poolSlot(key) };
+    } catch (e) {
+      outside = null;
+      log(`could not read the outside pool from the zapper (${shortMessage(e)}); aligning the Poolsmith pool only`);
+    }
+    return outside;
   }
 
   // Strategy ids offered once and still due afterwards, so the vault skipped them (the rebalance failed or could not
@@ -78,17 +108,59 @@ export function startAligner(
   // turn.
   const setAside: SetAside = new Map();
 
+  type Plan = ReturnType<typeof alignPlan>;
+  /** A pool to align: its key, id and PoolManager storage slot. */
+  type PoolTarget = { key: PoolKey; poolId: Hex; slot: Hex };
+
+  // One round: the Poolsmith pool first, so its failure backs the whole loop off as before, then the outside pool, whose
+  // own failure is logged and backed off separately and never stops the loop.
   async function check(block: bigint) {
     const s = await load();
-    const [fees, [priceX96, age], sqrtBefore] = await Promise.all([
-      publicClient.readContract({ address: s.hook, abi: hookAbi, functionName: "getFee" }),
+    const fees = await publicClient.readContract({ address: s.hook, abi: hookAbi, functionName: "getFee" });
+    await alignPool(block, s, {
+      label: "",
+      plan: (sqrt, price) => alignPlan(sqrt, price, { sell: BigInt(fees[0]), buy: BigInt(fees[1]) }),
+      offer: true,
+    });
+
+    const target = await loadOutside();
+    if (!target || Date.now() < outsideNextTryAt) return;
+    try {
+      await alignPool(block, { ...target, manager: s.manager }, {
+        label: "outside pool: ",
+        plan: (sqrt, price) => outsidePlan(sqrt, price, BigInt(target.key.fee)),
+        offer: false,
+      });
+      outsideFailures = 0;
+    } catch (error) {
+      outsideFailures += 1;
+      const wait = backoffMs(outsideFailures, BACKOFF_BASE_MS, BACKOFF_MAX_MS);
+      outsideNextTryAt = Date.now() + wait;
+      log(`block ${block}: outside pool alignment failed: ${shortMessage(error)}; retrying in ${wait / 1000}s`);
+    }
+  }
+
+  /**
+   * One pool's alignment. `plan` says which way and how far from the pool's sqrt price and the oracle price; `offer`
+   * says whether the swap carries due strategies to the hook's autopilot (the Poolsmith pool) or is a plain align
+   * (the outside pool). `label` prefixes the log lines of a pool other than the Poolsmith one.
+   */
+  async function alignPool(
+    block: bigint,
+    s: PoolTarget & { manager: Address },
+    { label, plan: planFor, offer }: { label: string; plan: (sqrt: bigint, priceX96: bigint) => Plan; offer: boolean },
+  ) {
+    const note = (message: string) => noteFor(label, message);
+    const poolSqrt = () => readPoolSqrt(publicClient, s.manager, s.slot);
+    const usdc = s.key.currency1;
+    const [[priceX96, age], sqrtBefore] = await Promise.all([
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "oraclePrice" }),
-      poolSqrt(s),
+      poolSqrt(),
     ]);
-    if (priceX96 === 0n || age > MAX_ORACLE_AGE_E6) return note(`block ${block}: oracle has no fresh price, not aligning`);
-    const plan = alignPlan(sqrtBefore, priceX96, { sell: BigInt(fees[0]), buy: BigInt(fees[1]) });
+    if (priceX96 === 0n || age > MAX_ORACLE_AGE_E6) return note(`block ${block}: ${label}oracle has no fresh price, not aligning`);
+    const plan = planFor(sqrtBefore, priceX96);
     if (!plan) {
-      lastNote = "";
+      lastNotes.set(label, "");
       return;
     }
     const { zeroForOne, limitSqrtX96 } = plan;
@@ -97,23 +169,26 @@ export function startAligner(
     const ethBalance = await publicClient.getBalance({ address: account.address });
     const balance = zeroForOne
       ? ethBalance
-      : await publicClient.readContract({ address: s.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account.address] });
+      : await publicClient.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [account.address] });
     let maxIn = spendable(cap, balance, 0n);
-    if (maxIn === 0n) return note(`block ${block}: pool is off the oracle but the keeper holds no ${zeroForOne ? "ETH" : "USDC"} to sell`);
+    if (maxIn === 0n) return note(`block ${block}: ${label}pool is off the oracle but the keeper holds no ${zeroForOne ? "ETH" : "USDC"} to sell`);
 
-    const due = await dueStrategies(publicClient, vault, setAside, block);
+    const due = offer ? await dueStrategies(publicClient, vault, setAside, block) : [];
     // With strategies to offer, the gas limit is the autopilot's own; without, the node's estimate is fine.
     const autopilotGas = due.length > 0 ? autopilotGasFor(due.length) : undefined;
-    const call = (amount: bigint) => alignRequest(aligner, account, { key: s.key, zeroForOne, amount, limit: limitSqrtX96, due }, autopilotGas);
+    const call = (amount: bigint) => {
+      const args = { key: s.key, zeroForOne, amount, limit: limitSqrtX96 };
+      return offer ? alignRequest(aligner, account, { ...args, due }, autopilotGas) : plainAlignRequest(aligner, account, args);
+    };
 
     if (zeroForOne) {
       // A node may refuse an estimate whose value exceeds the balance, so estimate with at most half of it.
       const probe = maxIn < balance / 2n ? maxIn : balance / 2n;
-      const gas = autopilotGas ?? (await publicClient.estimateContractGas(call(probe)));
+      const gas = autopilotGas ?? (await estimateAlignGas(publicClient, call(probe)));
       const data = encodeAlign(call(maxIn));
       const reserve = (await gasCost(publicClient, chain, account, aligner, gas, data, maxIn)) * GAS_RESERVE_FACTOR;
       maxIn = spendable(cap, balance, reserve);
-      if (maxIn === 0n) return note(`block ${block}: pool is off the oracle but the keeper's ETH does not cover the gas`);
+      if (maxIn === 0n) return note(`block ${block}: ${label}pool is off the oracle but the keeper's ETH does not cover the gas`);
     }
 
     const sell = zeroForOne ? "ETH" : "USDC";
@@ -122,7 +197,7 @@ export function startAligner(
 
     // Selling USDC needs the aligner to be allowed to pull it, for this trade only.
     const setAllowance = async (amount: bigint): Promise<bigint> =>
-      (await approveAligner(publicClient, walletClient, chain, account, s.usdc, aligner, amount)).blockNumber;
+      (await approveAligner(publicClient, walletClient, chain, account, usdc, aligner, amount)).blockNumber;
     // Set whenever an allowance may be standing, including one an earlier failed reset left behind.
     let resetAllowance = false;
     // The block the approval landed in: the simulation reads at it or later, so a node that has not seen the approval
@@ -130,9 +205,9 @@ export function startAligner(
     let approvedAt: bigint | undefined;
     const allowance = zeroForOne
       ? 0n
-      : await publicClient.readContract({ address: s.usdc, abi: erc20Abi, functionName: "allowance", args: [account.address, aligner] });
+      : await publicClient.readContract({ address: usdc, abi: erc20Abi, functionName: "allowance", args: [account.address, aligner] });
     if (!zeroForOne && allowance < maxIn && dryRun) {
-      log(`block ${block}: dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would approve and sell up to ${fmt(maxIn)}`);
+      log(`block ${block}: ${label}dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would approve and sell up to ${fmt(maxIn)}`);
       return;
     }
 
@@ -147,14 +222,14 @@ export function startAligner(
       }
       const { result, gas } = await simulateAlign(publicClient, chain, call(maxIn), approvedAt, dryRun, BACKOFF_BASE_MS);
       if (dryRun) {
-        log(`block ${block}: dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would sell up to ${fmt(maxIn)}, simulated spend ${fmt(result[0])} for ${zeroForOne ? `${Number(result[1]) / 1e6} USDC` : `${Number(result[1]) / 1e18} ETH`}`);
+        log(`block ${block}: ${label}dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would sell up to ${fmt(maxIn)}, simulated spend ${fmt(result[0])} for ${zeroForOne ? `${Number(result[1]) / 1e6} USDC` : `${Number(result[1]) / 1e18} ETH`}`);
         return;
       }
       const receipt = await sendAlign(publicClient, walletClient, chain, call(maxIn), gas);
       const hash = receipt.transactionHash;
       if (receipt.status !== "success") throw new Error(`alignment ${hash} reverted`);
       let swapped = "";
-      let after = await poolSqrt(s);
+      let after = await poolSqrt();
       const ev = poolSwap(receipt, s.manager, s.poolId);
       if (ev) {
         const [inAmt, outAmt] = zeroForOne ? [-ev.amount0, ev.amount1] : [-ev.amount1, ev.amount0];
@@ -164,7 +239,7 @@ export function startAligner(
       }
       await setAsideSkipped(publicClient, vault, setAside, block, due, receipt.blockNumber);
       const offered = due.length > 0 ? `, offered strategies ${due.join(" and ")} to the autopilot` : "";
-      log(`block ${block}: aligned in ${hash}: pool ${dollars(sqrtBefore)} -> ${dollars(after)} (oracle ${dollars(limitSqrtX96)}), ${swapped || `offered up to ${fmt(maxIn)} of ${sell}`}${offered}`);
+      log(`block ${block}: ${label}aligned in ${hash}: pool ${dollars(sqrtBefore)} -> ${dollars(after)} (oracle ${dollars(limitSqrtX96)}), ${swapped || `offered up to ${fmt(maxIn)} of ${sell}`}${offered}`);
     } finally {
       // The allowance was for this trade only; none is left standing.
       if (resetAllowance && !dryRun) {

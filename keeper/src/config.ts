@@ -17,6 +17,8 @@ export type Config = {
   vault: Address;
   /** The PoolAligner the opt-in aligner calls: ALIGNER, else the deployment file's poolAligner. */
   aligner?: Address;
+  /** The PoolsmithZapper, whose outside pool the aligner also keeps at the oracle price; from the deployment file. */
+  zapper?: Address;
   startBlock: bigint;
   port: number;
   pollMs: number;
@@ -44,6 +46,7 @@ export async function loadConfig(): Promise<Config> {
     chain,
     vault,
     aligner: alignerAddress(process.env.ALIGNER ?? deployment?.poolAligner),
+    zapper: deployment?.zapper,
     startBlock: BigInt(start),
     port: Number(process.env.PORT ?? 8787),
     pollMs: Number(process.env.POLL_MS ?? 4000),
@@ -51,7 +54,7 @@ export async function loadConfig(): Promise<Config> {
   };
 }
 
-function readDeployment(chainId: number): { vault?: Address; poolAligner?: Address; deployBlock?: number } | undefined {
+function readDeployment(chainId: number): { vault?: Address; poolAligner?: Address; zapper?: Address; deployBlock?: number } | undefined {
   const p = join(root, "deployments", files[chainId]);
   return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : undefined;
 }

@@ -61,6 +61,15 @@ export function alignPlan(
 }
 
 /**
+ * The same swap for a plain pool such as the outside pool the zapper trades through: its only cost is its own fee,
+ * charged on both sides, so it is left alone while it sits within that fee of the oracle and aligned past it.
+ * `feeE6` is the pool's fee in millionths (450 for 0.045%).
+ */
+export function outsidePlan(poolSqrtX96: bigint, oraclePriceX96: bigint, feeE6: bigint) {
+  return alignPlan(poolSqrtX96, oraclePriceX96, { sell: feeE6, buy: feeE6 });
+}
+
+/**
  * How much of the input to offer: the cap, the balance, and for ETH the balance less a gas reserve, whichever is least.
  * Zero when nothing can be spent.
  */
