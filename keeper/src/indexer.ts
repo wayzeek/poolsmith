@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import type { PublicClient } from "viem";
-import { MAX_LOG_RANGE, log, type Config } from "./config.ts";
+import { MAX_LOG_RANGE, log, shortMessage, type Config } from "./config.ts";
 
 export type StoredLog = {
   blockNumber: number;
@@ -121,7 +121,7 @@ export class Indexer {
   /** Runs forever: one pass now, then one every `pollMs`. Errors are logged and retried on the next pass. */
   start() {
     const pass = () =>
-      this.sync().catch((e) => log(`index pass failed: ${(e as { shortMessage?: string }).shortMessage ?? (e instanceof Error ? e.name : "unknown")}`));
+      this.sync().catch((e) => log(`index pass failed: ${shortMessage(e)}`));
     void pass().then(() => setInterval(pass, this.config.pollMs));
   }
 }

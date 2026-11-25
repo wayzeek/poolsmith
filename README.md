@@ -129,7 +129,7 @@ KEEPER_ADDRESS=0x... ALIGN_MAX_ETH=0.05 ALIGN_MAX_USDC=100 pnpm service --dry-ru
 
 ### Replayed trades on testnet
 
-Nobody else trades the testnet pool, so a strategy there would earn no fees and its band would rarely be tested. `--trade` starts a trader that replays the mainnet swaps in `data/univ3-usdc-weth-500-*.csv` into Poolsmith's pool in order, from the first swap of 26 October, at the same spacing in time as on mainnet. When the files run out after their 21 days, it starts again from the first. Swaps from one mainnet block become at most one buy and one sell, because the hook's fee engine treats a block as one moment. That comes to about four transactions a minute. Each trade keeps its direction and is scaled by the ratio of Poolsmith's active liquidity to the mainnet pool's liquidity on that row, the rule the backtest uses (`sim/ReplayWeek.t.sol`), so it moves Poolsmith's price as much as it moved mainnet's and fees per dollar of liquidity match mainnet. A swap too small to scale to one unit is skipped.
+Nobody else trades the testnet pool, so a strategy there would earn no fees and its band would rarely be tested. `--trade` starts a trader that replays the mainnet swaps in `data/univ3-usdc-weth-500-*.csv` into Poolsmith's pool in order, from the first swap of 26 October, at the same spacing in time as on mainnet. When the files run out after their 21 days, it starts again from the first. Swaps from one mainnet block become at most one buy and one sell, because the hook's fee engine treats a block as one moment. That comes to about three transactions a minute. Each trade keeps its direction and is scaled by the ratio of Poolsmith's active liquidity to the mainnet pool's liquidity on that row, the rule the backtest uses (`sim/ReplayWeek.t.sol`), so it moves Poolsmith's price as much as it moved mainnet's and fees per dollar of liquidity match mainnet. A swap too small to scale to one unit is skipped.
 
 The replayed weeks had ETH near $2,300 while the testnet oracle is live Chainlink, so the trader replays size and direction only. Each trade's price limit is the edge of the vault's no-arbitrage band around the current oracle price, so a trade never pushes the pool to where forging and band moves refuse to work, and `--align` pulls the pools back to the oracle after trades. The pool's price follows Chainlink, and the replay supplies volume and order flow. Each swap names the strategies that are due in its hookData, as the app's swaps do, so the autopilot runs on replayed flow.
 
@@ -138,7 +138,7 @@ The trader sends from its own account, set with `TRADER_KEYSTORE` or `TRADER_PRI
 ```bash
 KEYSTORE=poolsmith-deployer TRADER_KEYSTORE=<trader keystore> TRADE_MAX_ETH=<eth> TRADE_MAX_USDC=<usdc> \
   ALIGN_MAX_ETH=0.05 ALIGN_MAX_USDC=100 pnpm service --align --trade
-TRADER_ADDRESS=0x... TRADE_MAX_ETH=<eth> TRADE_MAX_USDC=<usdc> pnpm service --dry-run --trade
+KEEPER_ADDRESS=0x... TRADER_ADDRESS=0x... TRADE_MAX_ETH=<eth> TRADE_MAX_USDC=<usdc> pnpm service --dry-run --trade
 ```
 
 The app reads from the service when `NEXT_PUBLIC_INDEXER_URL` is set. Without it, or if the service is down, the app reads the logs from the RPC itself in 1000-block windows, which works but is slower as the chain grows. The service takes `RPC_URL` (default the public Unichain Sepolia RPC), `VAULT` and `START_BLOCK` (both default from `deployments/` and `broadcast/`), `PORT` (default 8787) and `POLL_MS` (default 4000).

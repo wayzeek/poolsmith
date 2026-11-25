@@ -22,7 +22,7 @@ import {
 import { unichainSepolia } from "viem/chains";
 import { estimateL1Fee } from "viem/op-stack";
 import { vaultAbi } from "@poolsmith/abi";
-import { log, type Config } from "./config.ts";
+import { log, shortMessage, type Config } from "./config.ts";
 
 const Q96 = 2n ** 96n;
 
@@ -126,11 +126,6 @@ export function startKeeper(config: Config, publicClient: PublicClient, account:
 
   log(`keeper ${account.address} watching vault ${vault} on ${chain.name}${dryRun ? " (dry run, sends nothing)" : ""}`);
   publicClient.watchBlockNumber({ onBlockNumber: tick, emitOnBegin: true });
-}
-
-function shortMessage(error: unknown): string {
-  if (error instanceof BaseError) return error.shortMessage;
-  return error instanceof Error ? error.name : "unknown error";
 }
 
 /**

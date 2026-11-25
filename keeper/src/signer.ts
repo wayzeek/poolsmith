@@ -1,5 +1,6 @@
-// Where the keeper's account comes from. The key is never printed and never stored in this repo: it is either
-// decrypted from a Foundry keystore with a password typed at startup, or (as before) read from PRIVATE_KEY.
+// Where the keeper's and the trader's accounts come from. A key is never printed and never stored in this repo: it is
+// either decrypted from a Foundry keystore with a password typed at startup, or read from PRIVATE_KEY (for the
+// trader, TRADER_KEYSTORE and TRADER_PRIVATE_KEY).
 import { createDecipheriv, pbkdf2Sync, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,15 +12,24 @@ export function keystorePath(name: string): string {
   return existsSync(name) ? name : join(homedir(), ".foundry", "keystores", name);
 }
 
-export async function loadSigner(): Promise<PrivateKeyAccount> {
-  const name = process.env.KEYSTORE;
+export function loadSigner(): Promise<PrivateKeyAccount> {
+  return signerFrom("KEYSTORE", "PRIVATE_KEY", "the keeper needs KEYSTORE=<foundry keystore name> (or PRIVATE_KEY); pass --no-keeper to only index");
+}
+
+/** The trader's own account (--trade), kept apart from the keeper's so their nonces never collide. */
+export function loadTraderSigner(): Promise<PrivateKeyAccount> {
+  return signerFrom("TRADER_KEYSTORE", "TRADER_PRIVATE_KEY", "--trade needs TRADER_KEYSTORE=<foundry keystore name> (or TRADER_PRIVATE_KEY)");
+}
+
+async function signerFrom(keystoreVar: string, keyVar: string, missing: string): Promise<PrivateKeyAccount> {
+  const name = process.env[keystoreVar];
   if (name) {
     const password = await promptHidden(`Password for keystore ${name}: `);
     return privateKeyToAccount(decryptKeystore(readFileSync(keystorePath(name), "utf8"), password));
   }
-  const key = process.env.PRIVATE_KEY;
+  const key = process.env[keyVar];
   if (key) return privateKeyToAccount(key as Hex);
-  throw new Error("the keeper needs KEYSTORE=<foundry keystore name> (or PRIVATE_KEY); pass --no-keeper to only index");
+  throw new Error(missing);
 }
 
 /** Decrypts a version 3 keystore (scrypt or pbkdf2, AES-128-CTR), the format `cast wallet import` writes. */

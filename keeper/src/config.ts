@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { anvil, unichainSepolia } from "viem/chains";
-import { BaseError, createPublicClient, http, isAddress, type Address, type Chain } from "viem";
+import { BaseError, createPublicClient, http, isAddress, parseEther, parseUnits, type Address, type Chain } from "viem";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -84,4 +84,32 @@ function alignerAddress(raw: string | undefined): Address | undefined {
   if (raw === undefined) return undefined;
   if (!isAddress(raw)) throw new Error(`ALIGNER is not an address: ${raw}`);
   return raw;
+}
+
+/** The most one trade may spend of each token, in raw units. */
+export type Caps = { maxEth: bigint; maxUsdc: bigint };
+
+/**
+ * Reads `<prefix>_MAX_ETH` and `<prefix>_MAX_USDC` (decimal ETH and USDC) for `flag`. They have no defaults: the
+ * operator chooses how much of the account to put at risk, so this throws when one is missing or not above zero.
+ */
+export function readCaps(env: NodeJS.ProcessEnv, flag: string, prefix: string, who: string): Caps {
+  const ethVar = `${prefix}_MAX_ETH`;
+  const usdcVar = `${prefix}_MAX_USDC`;
+  const need = (name: string) => {
+    const raw = env[name]?.trim();
+    if (!raw) throw new Error(`${flag} needs ${name}: the most ${who} may spend in one trade`);
+    return raw;
+  };
+  let maxEth: bigint;
+  let maxUsdc: bigint;
+  try {
+    maxEth = parseEther(need(ethVar));
+    maxUsdc = parseUnits(need(usdcVar), 6);
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith(flag)) throw e;
+    throw new Error(`${ethVar} and ${usdcVar} must be plain decimal amounts such as 0.05 and 100`);
+  }
+  if (maxEth <= 0n || maxUsdc <= 0n) throw new Error(`${ethVar} and ${usdcVar} must be above zero`);
+  return { maxEth, maxUsdc };
 }

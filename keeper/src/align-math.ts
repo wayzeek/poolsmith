@@ -2,6 +2,8 @@
 // raw units per wei, as in the vault; sqrt prices are Q64.96 as in the PoolManager.
 const Q96 = 2n ** 96n;
 const ONE_E6 = 1_000_000n;
+/** An oracle reading older than one heartbeat (1e6 millionths of it) is stale, as in the vault and AlignPool. */
+export const MAX_ORACLE_AGE_E6 = 1_000_000n;
 /** v4's TickMath bounds on a sqrt price. */
 const MIN_SQRT_PRICE = 4295128739n;
 const MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970342n;
