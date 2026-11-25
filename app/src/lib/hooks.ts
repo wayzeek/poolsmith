@@ -177,6 +177,11 @@ export function useWorld() {
   });
 }
 
+/** A strategy's live record per $1,000 since launch and its hourly history; undefined until the world has loaded. */
+export function useRecord(id: number) {
+  return useWorld().data?.records.get(id);
+}
+
 /** A strategy's latest moves, newest first, with when each happened and whether a swap or a `poke` made it. */
 export function useMoves(id: number) {
   const ctx = useCtx();

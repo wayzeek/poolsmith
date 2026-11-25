@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DepositLog } from "./chain-data.ts";
-import { feesPerShare, launchOf, LOCKED_SHARES, liveRecord, recordSeries, valuePerShare, type SupplyEvent } from "./record.ts";
+import type { Deployment } from "./chains.ts";
+import { priceFromX96 } from "./liquidity.ts";
+import { feesPerShare, launchOf, LOCKED_SHARES, liveRecord, parseSnapshotRows, recordSeries, valuePerShare, type SupplyEvent } from "./record.ts";
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
 const launch = { time: 0, eth: 1e15, usdc: 2e6, price: 2e-9 }; // a share = 0.001 ETH ($2) + $2 = $4 at $2,000
@@ -120,4 +122,47 @@ test("recordSeries sorts snapshots by time and drops any outside launch to now",
   assert.deepEqual(s.times, [10, 50, 70, 100]);
   [1000, 1100, 900, 1000].forEach((v, i) => near(s.strat[i], v));
   [1000, 1000, 950, 1000].forEach((v, i) => near(s.hold[i], v));
+});
+
+test("parseSnapshotRows values a stored row like the strategy it was read from, and ignores another vault or chain", () => {
+  const d = { vault: "0x00000000000000000000000000000000000000aA" } as unknown as Deployment;
+  const held = {
+    floorLiquidity: 1_000_000_000_000n,
+    baseLiquidity: 3_000_000_000_000n,
+    limitLiquidity: 500_000_000_000n,
+    baseLower: -201_000,
+    baseUpper: -199_000,
+    limitLower: -200_400,
+    limitUpper: -200_100,
+    idle0: 1_000_000_000_000_000n,
+    idle1: 2_000_000n,
+    budget0: 3_000_000_000_000n,
+    budget1: 40_000n,
+    totalShares: 5_000_000_000_000n,
+  };
+  const sqrtPriceX96 = 3_543_191_142_285_914_205_922_034n; // about $2,000 per ETH
+  const oraclePriceX96 = 158_456_325_028_528_675_187_087n; // 2e-9 USDC raw per wei in Q96
+  const str = (x: bigint | number) => (typeof x === "bigint" ? x.toString() : x);
+  const row = {
+    time: 1_800_000_000,
+    block: 123,
+    sqrtPriceX96: sqrtPriceX96.toString(),
+    oraclePriceX96: oraclePriceX96.toString(),
+    strategies: [{ id: 3, ...Object.fromEntries(Object.entries(held).map(([k, x]) => [k, str(x)])) }],
+  };
+  const body = { chainId: 84532, vault: "0x00000000000000000000000000000000000000aa", rows: [row] };
+  const [p] = parseSnapshotRows(body, d, 84532);
+  const sqrtPool = Number(sqrtPriceX96) / 2 ** 96;
+  const price = priceFromX96(oraclePriceX96);
+  assert.equal(p.time, 1_800_000_000);
+  assert.equal(p.sqrtPool, sqrtPool);
+  assert.equal(p.price, price);
+  assert.ok(valuePerShare(held, sqrtPool, price) > 0);
+  assert.equal(p.valuePerShare.get(3), valuePerShare(held, sqrtPool, price));
+  assert.deepEqual(parseSnapshotRows({ ...body, vault: "0x00000000000000000000000000000000000000bb" }, d, 84532), []);
+  assert.deepEqual(parseSnapshotRows(body, d, 1), []);
+  assert.deepEqual(parseSnapshotRows(null, d, 84532), []);
+  // The vault reads price 0 when its feed is broken; such an hour cannot be valued, so it is left out.
+  assert.deepEqual(parseSnapshotRows({ ...body, rows: [{ ...row, oraclePriceX96: "0" }, row] }, d, 84532).map((x) => x.time), [1_800_000_000]);
+  assert.equal(parseSnapshotRows({ ...body, rows: [{ ...row, oraclePriceX96: "0" }] }, d, 84532).length, 0);
 });

@@ -1,5 +1,6 @@
 import type { DepositLog } from "./chain-data.ts";
-import { strategyAssets, valueOf, type Holdings } from "./liquidity.ts";
+import type { Deployment } from "./chains.ts";
+import { priceFromX96, strategyAssets, valueOf, type Holdings } from "./liquidity.ts";
 
 /** The ETH (wei) and USDC (raw) one share held at launch, and the oracle price (USDC raw per wei) then. */
 export type Launch = { time: number; eth: number; usdc: number; price: number };
@@ -99,4 +100,49 @@ export function recordSeries(
     hold: [1000, ...all.map((p) => (launch.eth * p.price + launch.usdc) * k)],
     putIn: 1000,
   };
+}
+
+/** One of the keeper's hourly snapshots: the pool and oracle prices then, and each strategy's value per share. */
+export type SnapshotPoint = { time: number; sqrtPool: number; price: number; valuePerShare: Map<number, number> };
+
+type StoredStrategy = { id: number } & { [K in keyof Holdings]: Holdings[K] extends bigint ? string : number };
+type StoredRow = { time: number; sqrtPriceX96: string; oraclePriceX96: string; strategies: StoredStrategy[] };
+
+/**
+ * The keeper's `/snapshots` body as points the record chart reads. A body for another vault or chain, or one that is
+ * not a snapshot file at all, gives no points, so the chart falls back to the straight line from launch to now.
+ */
+export function parseSnapshotRows(body: unknown, d: Deployment, chainId: number): SnapshotPoint[] {
+  const b = body as { chainId?: unknown; vault?: unknown; rows?: unknown } | null;
+  if (!b || b.chainId !== chainId || typeof b.vault !== "string" || b.vault.toLowerCase() !== d.vault.toLowerCase()) return [];
+  if (!Array.isArray(b.rows)) return [];
+  // The vault reads price 0 when its feed is broken, and an hour without a price cannot be valued against holding.
+  return (b.rows as StoredRow[]).filter((r) => BigInt(r.oraclePriceX96) > 0n).map((r) => {
+    const sqrtPool = Number(BigInt(r.sqrtPriceX96)) / 2 ** 96;
+    const price = priceFromX96(BigInt(r.oraclePriceX96));
+    const perShare = new Map(
+      r.strategies.map((s) => [
+        s.id,
+        valuePerShare(
+          {
+            baseLower: s.baseLower,
+            baseUpper: s.baseUpper,
+            limitLower: s.limitLower,
+            limitUpper: s.limitUpper,
+            floorLiquidity: BigInt(s.floorLiquidity),
+            baseLiquidity: BigInt(s.baseLiquidity),
+            limitLiquidity: BigInt(s.limitLiquidity),
+            idle0: BigInt(s.idle0),
+            idle1: BigInt(s.idle1),
+            budget0: BigInt(s.budget0),
+            budget1: BigInt(s.budget1),
+            totalShares: BigInt(s.totalShares),
+          },
+          sqrtPool,
+          price,
+        ),
+      ]),
+    );
+    return { time: r.time, sqrtPool, price, valuePerShare: perShare };
+  });
 }

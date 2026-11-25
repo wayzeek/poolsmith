@@ -37,6 +37,8 @@ export type StrategyInputs = {
   launchedAt: number;
   /** Band moves since forging; see countBandMoves. */
   bandMoves: number;
+  /** The live record's gap to holding for $1,000 put in at launch, in percent; null without one (see liveRecord). */
+  recordPct?: number | null;
 };
 
 /** The price inputs a strategy's figures are valued at. */
@@ -57,6 +59,8 @@ export type StrategyView = {
   depositors: number;
   /** Everyone's result against holding, after the creator's cut, as a percentage; null with nothing measured. */
   resultPct: number | null;
+  /** The live record: $1,000 put in at launch against holding the same tokens, after the cut, in percent; null without one. Ranking reads this. */
+  recordPct: number | null;
   /** Creator's cut already paid out of withdrawals, in dollars. */
   royaltiesPaid: number;
   /** The part of it paid by withdrawals other than the creator's own, so paying yourself earns nothing. */
@@ -132,6 +136,7 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
     fees7d: usdOf(fees7d),
     depositors,
     resultPct: held > 0 ? (result / held) * 100 : null,
+    recordPct: inp.recordPct ?? null,
     royaltiesPaid: usdOf(royalties),
     royaltiesFromOthers: usdOf(royaltiesOthers),
     changePct: openPut > 0 ? (openWorth / openPut - 1) * 100 : null,
@@ -152,7 +157,7 @@ export function countBandMoves(rebalances: Pick<RebalanceLog, "strategyId" | "tx
   return rebalances.filter((r) => r.strategyId === id && r.tx.toLowerCase() !== forge).length;
 }
 
-type RankFacts = Pick<StrategyView, "launchedAt" | "bandMoves" | "resultPct">;
+type RankFacts = Pick<StrategyView, "launchedAt" | "bandMoves" | "recordPct">;
 
 /**
  * A strategy is ranked once it has been live a week and its band has moved, with a result to rank by. A week spans one
@@ -160,7 +165,7 @@ type RankFacts = Pick<StrategyView, "launchedAt" | "bandMoves" | "resultPct">;
  * band.
  */
 export function isRanked(v: RankFacts, now: number): boolean {
-  return now - v.launchedAt >= WEEK && v.bandMoves >= 1 && v.resultPct !== null;
+  return now - v.launchedAt >= WEEK && v.bandMoves >= 1 && v.recordPct !== null;
 }
 
 /** When an unranked strategy will be ranked: on a date while under a week live, or after its first band move. */
@@ -173,11 +178,11 @@ export function rankedFrom(v: RankFacts, now: number): RankedFrom {
 
 export type RankRow = { view: StrategyView; rank: number | null };
 
-/** Ranks the ranked strategies (see isRanked) by result vs holding. Unranked ones follow in id order. */
+/** Ranks the ranked strategies (see isRanked) by their live record against holding. Unranked ones follow in id order. */
 export function rankStrategies(views: StrategyView[], now: number): RankRow[] {
   const ranked = views
     .filter((v) => isRanked(v, now))
-    .sort((a, b) => (b.resultPct as number) - (a.resultPct as number) || a.id - b.id)
+    .sort((a, b) => (b.recordPct as number) - (a.recordPct as number) || a.id - b.id)
     .map((view, i): RankRow => ({ view, rank: i + 1 }));
   const rest = views
     .filter((v) => !isRanked(v, now))
@@ -203,7 +208,7 @@ export type CreatorRow = {
  */
 export function rankOf(views: StrategyView[], now: number): CreatorRank {
   const ranked = views.filter((v) => isRanked(v, now));
-  if (ranked.some((v) => (v.resultPct as number) > 0)) return "Master";
+  if (ranked.some((v) => (v.recordPct as number) > 0)) return "Master";
   if (ranked.length > 0) return "Journeyman";
   return "Apprentice";
 }

@@ -6,12 +6,14 @@ import { WEEK } from "./stats.ts";
 const now = 1_800_000_000;
 
 // `live` is how long since launch, in seconds; by default a view is fresh with no band move.
-const v = (over: { id?: number; isCopy?: boolean; live?: number; bandMoves?: number; outsideWeeks?: number; resultPct?: number | null; royaltiesFromOthers?: number } = {}) => ({
+const v = (over: { id?: number; isCopy?: boolean; live?: number; bandMoves?: number; outsideWeeks?: number; resultPct?: number | null; recordPct?: number | null; royaltiesFromOthers?: number } = {}) => ({
   id: over.id ?? 1,
   strategy: { isCopy: over.isCopy ?? false },
   launchedAt: now - (over.live ?? 0),
   bandMoves: over.bandMoves ?? 0,
   resultPct: over.resultPct === undefined ? null : over.resultPct,
+  // Ranked reads the live record; it follows resultPct unless a test sets it apart.
+  recordPct: over.recordPct !== undefined ? over.recordPct : over.resultPct === undefined ? null : over.resultPct,
   outsideWeeks: over.outsideWeeks ?? Math.floor((over.live ?? 0) / WEEK),
   royaltiesFromOthers: over.royaltiesFromOthers ?? 0,
 }) as never;
@@ -30,6 +32,9 @@ test("Beat holding needs a full week since the first outside deposit and a posit
   assert.deepEqual(strategyBadges(v({ live: WEEK, bandMoves: 1, resultPct: 0 }), now), ["original", "ranked"]);
   assert.deepEqual(strategyBadges(v({ live: WEEK, bandMoves: 0, resultPct: 0 }), now), ["original"]);
   assert.deepEqual(strategyBadges(v({ live: WEEK, bandMoves: 1, resultPct: null }), now), ["original"]);
+  // Ranked follows the live record and Beat holding still follows the holders' result.
+  assert.deepEqual(strategyBadges(v({ live: WEEK, bandMoves: 1, resultPct: 5, recordPct: null }), now), ["original", "beat-holding"]);
+  assert.deepEqual(strategyBadges(v({ live: WEEK, bandMoves: 1, resultPct: null, recordPct: -2 }), now), ["original", "ranked"]);
 });
 
 test("a smith has First strike once they forged, Royalty earned once a cut was paid, plus what their strategies earned", () => {

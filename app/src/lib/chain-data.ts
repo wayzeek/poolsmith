@@ -4,6 +4,7 @@ import { hookAbi, vaultAbi, zapperAbi } from "@poolsmith/abi";
 import type { Deployment } from "./chains";
 import type { AccountData, StrategyData } from "./types.ts";
 import type { ZapPools } from "./zap.ts";
+import { parseSnapshotRows, type SnapshotPoint } from "./record.ts";
 
 export async function loadStrategy(client: PublicClient, d: Deployment, id: number): Promise<StrategyData> {
   const s = await client.readContract({ address: d.vault, abi: vaultAbi, functionName: "getStrategy", args: [BigInt(id)] });
@@ -315,6 +316,24 @@ export async function loadAllLogs(client: PublicClient, d: Deployment) {
       }),
     ),
   };
+}
+
+/**
+ * The keeper's hourly snapshots of every strategy, served next to the logs at NEXT_PUBLIC_INDEXER_URL. Without the
+ * indexer, or when it fails or serves another vault, there are none and the record chart draws a straight line from
+ * launch to now.
+ */
+export async function loadSnapshots(d: Deployment, chainId: number): Promise<SnapshotPoint[]> {
+  const indexer = process.env.NEXT_PUBLIC_INDEXER_URL;
+  if (!indexer) return [];
+  try {
+    const res = await fetch(`${indexer.replace(/\/$/, "")}/snapshots`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return parseSnapshotRows(await res.json(), d, chainId);
+  } catch (e) {
+    console.warn(`snapshots at ${indexer} unavailable (${e instanceof Error ? e.message : e}); the record chart draws a straight line`);
+    return [];
+  }
 }
 
 

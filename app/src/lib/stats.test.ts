@@ -97,15 +97,16 @@ test("fees count only inside the last 7 days and a nobody-measured strategy has 
 
 const now = 1_800_000_000;
 // A ranked view has been live a week and moved its band once; `live` and `moves` override that.
-const view = (id: number, smith: number, resultPct: number | null, live = WEEK, moves = 1): StrategyView =>
-  ({ id, smith: addr(smith), weeks: Math.floor(live / WEEK), launchedAt: now - live, bandMoves: moves, resultPct, royaltiesPaid: id, name: `S${id}` }) as unknown as StrategyView;
+// Ranking reads recordPct; resultPct defaults to the same figure so a test that sets only one is about ranking.
+const view = (id: number, smith: number, recordPct: number | null, live = WEEK, moves = 1, resultPct = recordPct): StrategyView =>
+  ({ id, smith: addr(smith), weeks: Math.floor(live / WEEK), launchedAt: now - live, bandMoves: moves, recordPct, resultPct, royaltiesPaid: id, name: `S${id}` }) as unknown as StrategyView;
 
 test("isRanked needs a week and a band move", () => {
-  const v = { launchedAt: now - WEEK, bandMoves: 1, resultPct: -1 };
+  const v = { launchedAt: now - WEEK, bandMoves: 1, recordPct: -1 };
   assert.equal(isRanked(v, now), true);
   assert.equal(isRanked({ ...v, bandMoves: 0 }, now), false);
   assert.equal(isRanked({ ...v, launchedAt: now - WEEK + 1 }, now), false);
-  assert.equal(isRanked({ ...v, resultPct: null }, now), false);
+  assert.equal(isRanked({ ...v, recordPct: null }, now), false);
 });
 
 test("countBandMoves leaves out the forge transaction", () => {
@@ -120,14 +121,22 @@ test("countBandMoves leaves out the forge transaction", () => {
 });
 
 test("rankedFrom says when, or that it waits for a move", () => {
-  assert.deepEqual(rankedFrom({ launchedAt: now - 86400, bandMoves: 3, resultPct: 0 }, now), { date: now - 86400 + WEEK });
-  assert.deepEqual(rankedFrom({ launchedAt: now - 2 * WEEK, bandMoves: 0, resultPct: 0 }, now), { afterMove: true });
-  assert.equal(rankedFrom({ launchedAt: now - 2 * WEEK, bandMoves: 1, resultPct: 0 }, now), null);
+  assert.deepEqual(rankedFrom({ launchedAt: now - 86400, bandMoves: 3, recordPct: 0 }, now), { date: now - 86400 + WEEK });
+  assert.deepEqual(rankedFrom({ launchedAt: now - 2 * WEEK, bandMoves: 0, recordPct: 0 }, now), { afterMove: true });
+  assert.equal(rankedFrom({ launchedAt: now - 2 * WEEK, bandMoves: 1, recordPct: 0 }, now), null);
 });
 
 test("rankStrategies ranks only ranked views, best result first", () => {
   const rows = rankStrategies([view(1, 1, -2), view(2, 1, 1, 5 * WEEK), view(3, 2, 50, 2 * WEEK, 0)], now);
   assert.deepEqual(rows.map((r) => [r.view.id, r.rank]), [[2, 1], [1, 2], [3, null]]);
+});
+
+test("rankStrategies and rankOf read the live record, not the holders' result", () => {
+  const rows = rankStrategies([view(1, 1, 1, WEEK, 1, 2), view(2, 1, 2, WEEK, 1, 1)], now);
+  assert.deepEqual(rows.map((r) => [r.view.id, r.rank]), [[2, 1], [1, 2]]);
+  assert.equal(rankOf([view(1, 1, -1, WEEK, 1, 5)], now), "Journeyman");
+  assert.equal(rankOf([view(1, 1, 1, WEEK, 1, -5)], now), "Master");
+  assert.equal(isRanked({ launchedAt: now - WEEK, bandMoves: 1, recordPct: null }, now), false);
 });
 
 test("rankOf: Journeyman for a ranked strategy behind holding, Master ahead", () => {

@@ -19,7 +19,7 @@ export const BADGES: BadgeInfo[] = [
 export const badgeInfo = (id: BadgeId): BadgeInfo => BADGES.find((b) => b.id === id)!;
 
 /** Badges one strategy has earned. Original comes from the vault's own copy flag, never from a name. */
-type BadgeFacts = Pick<StrategyView, "strategy" | "launchedAt" | "bandMoves" | "resultPct" | "outsideWeeks">;
+type BadgeFacts = Pick<StrategyView, "strategy" | "launchedAt" | "bandMoves" | "resultPct" | "recordPct" | "outsideWeeks">;
 
 export function strategyBadges(v: BadgeFacts, now: number): BadgeId[] {
   const out: BadgeId[] = [];
