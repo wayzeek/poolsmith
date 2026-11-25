@@ -8,44 +8,37 @@ import { RowPiece, pieceSlot } from "../RowPiece";
 import { RankRows } from "../RankRows";
 import { Emblem } from "../Badges";
 import { smithBadges } from "@/lib/badges";
-import { BacktestNote, CreatorCell, Signed, StrategyName, Loading, LoadError, M, StateBlock } from "../ui";
+import { Spark } from "../DotChart";
+import { CreatorCell, StrategyName, Loading, LoadError, M, StateBlock, VsHolding } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
-import { replayFor } from "@/lib/replay-match";
-import { backtestSummary, shownChange, shownResult } from "@/lib/results";
-import { useReplay, useWorld } from "@/lib/hooks";
-import { rankedText } from "@/lib/live-words";
-import { creatorRows, rankStrategies, rankedFrom } from "@/lib/stats";
+import { sparkDomain } from "@/lib/results";
+import { useWorld } from "@/lib/hooks";
+import { daysText, rankedText } from "@/lib/live-words";
+import { creatorRows, rankStrategies, rankedFrom, type StrategyView } from "@/lib/stats";
+import type { StrategyRecord } from "@/lib/world";
 
 export function Leaderboard() {
   const world = useWorld();
-  const replay = useReplay();
   const router = useRouter();
   const [tab, setTab] = useState<"strategies" | "smiths">("strategies");
   const views = world.data?.views;
   const now = world.data?.now ?? 0;
   const ranked = useMemo(() => {
     const rows = views ? rankStrategies(views, now) : [];
-    // Unranked strategies follow the ranked ones, ordered by vs holding, replay included, so the list still reads sensibly.
-    const by = (r: (typeof rows)[number]) => {
-      const rp = replay.data ? replayFor(r.view.strategy.config, replay.data.data, replay.data.settings) : null;
-      return shownResult(r.view, rp)?.pct ?? -Infinity;
-    };
+    // Unranked strategies follow the ranked ones, ordered by the same record against holding, so the list still reads sensibly.
+    const by = (r: (typeof rows)[number]) => r.view.recordPct ?? -Infinity;
     const ranks = rows.filter((r) => r.rank !== null);
     const rest = rows.filter((r) => r.rank === null).sort((a, b) => by(b) - by(a) || a.view.id - b.view.id);
     return [...ranks, ...rest];
-  }, [views, now, replay.data]);
+  }, [views, now]);
   const creators = useMemo(() => (views ? creatorRows(views, now) : []), [views, now]);
-  const bt = backtestSummary(ranked.map((r) => ({ view: r.view, replay: replay.data ? replayFor(r.view.strategy.config, replay.data.data, replay.data.settings) : null })));
+  const records = world.data?.records;
+  const domain = sparkDomain(ranked.map((r) => records?.get(r.view.id)?.series ?? null));
   const slot = pieceSlot(ranked.map((r) => r.view));
   const colsCreators = (
     <colgroup>
       <col style={{ width: "30%" }} /><col style={{ width: "22%" }} /><col style={{ width: "20%" }} /><col style={{ width: "16%" }} /><col style={{ width: "12%" }} />
-    </colgroup>
-  );
-  const cols = (
-    <colgroup>
-      <col style={{ width: "28%" }} /><col style={{ width: "20%" }} /><col style={{ width: "14%" }} /><col style={{ width: "13%" }} /><col style={{ width: "13%" }} /><col style={{ width: "12%" }} />
     </colgroup>
   );
 
@@ -60,34 +53,30 @@ export function Leaderboard() {
   else if (tab === "strategies")
     body = (
       <>
-        <table style={{ tableLayout: "fixed" }}>
-          {cols}
+        <table className="dense">
           <thead>
-            <tr><th>Strategy</th><th>Creator</th><th title="Ranked once live a week and its band has moved.">Rank</th><th className="r">Return</th><th className="r">vs just holding</th><th className="r">Cut</th></tr>
+            <tr><th>Strategy</th><th>Creator</th><th title="Ranked once live a week and its band has moved.">Rank</th><th>Since launch</th><th className="r">vs just holding</th><th className="r">Live for</th><th className="r">Deposited</th><th className="r">Cut</th></tr>
           </thead>
           <tbody>
             {ranked.map(({ view: v, rank }) => {
-              const rp = replay.data ? replayFor(v.strategy.config, replay.data.data, replay.data.settings) : null;
-              const res = shownResult(v, rp);
+              const record = records?.get(v.id);
               return (
                 <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategy/${v.id}`)}>
                   <td><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>
-                    {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{rankedText(rankedFrom(v, now))}</span>}
+                    {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{unrankedText(v, record, now)}</span>}
                   </td>
-                  <td className="r"><Signed value={shownChange(v, rp)?.pct ?? null} /></td>
-                  <td className="r">
-                    <Signed value={res?.pct ?? null} />
-                    {!bt.all && res?.source === "replay" ? <span className="sub">backtest</span> : null}
-                  </td>
+                  <td>{record?.series ? <Spark strat={record.series.strat} hold={record.series.hold} putIn={record.series.putIn} domain={domain} name="since launch" /> : null}</td>
+                  <td className="r"><VsHolding record={record} pct={v.recordPct} /></td>
+                  <td className="r"><M>{daysText(Math.max(0, now - v.launchedAt))}</M></td>
+                  <td className="r"><M>{usd(v.tvl)}</M></td>
                   <td className="r"><M>{`${v.strategy.config.royaltyE6 / 10_000}%`}</M></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        {bt.any ? <BacktestNote some={!bt.all} weeks={bt.weeks} /> : null}
       </>
     );
   else
@@ -129,4 +118,14 @@ export function Leaderboard() {
       </div>
     </main>
   );
+}
+
+/**
+ * Why an unranked strategy has no rank: when it will be ranked, or, once it is old enough and has moved its band, that
+ * it has no record to rank by yet. The rank column always says something, so a row never reads as ranked last.
+ */
+function unrankedText(v: StrategyView, record: StrategyRecord | undefined, now: number): string {
+  const when = rankedText(rankedFrom(v, now));
+  if (when) return when;
+  return record?.launch ? "Not ranked yet: prices are not available right now" : "Not ranked yet: no one has deposited";
 }

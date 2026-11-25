@@ -8,6 +8,8 @@ import { shortAddress } from "@/lib/format";
 import { tokenSet } from "@/lib/token";
 import { useRegistry, useWorld } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
+import type { StrategyRecord } from "@/lib/world";
+import { NO_DEPOSIT, NO_PRICE, shownLedger, signedUsd } from "@/lib/live-words";
 import { Portrait, StageCanvas } from "./art";
 import { BadgeRow } from "./Badges";
 import { strategyBadges } from "@/lib/badges";
@@ -337,14 +339,22 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
 }
 
 /**
- * One line under a table whose figures are backtests, saying once what that means instead of tagging every row.
+ * A table row's "vs just holding": the live record against holding in percent, then the same gap in dollars per $1,000,
+ * rounded the way the strategy page rounds its Difference so the two agree. Without a record it says why in words.
+ * `note` adds a line under it, such as when the strategy will be ranked.
  */
-export function BacktestNote({ weeks, span, single = false, some = false }: { weeks: number; span?: string | null; /** About one strategy rather than a table of them. */ single?: boolean; /** Only the rows marked backtest are; the rest are live records. */ some?: boolean }) {
+export function VsHolding({ record, pct, note }: { record: StrategyRecord | undefined; pct: number | null; note?: string | null }) {
   return (
-    <p className="note tablenote">
-      {some ? "Rows marked backtest show" : "Return and vs just holding are"} a {weeks > 0 && !some ? `${weeks}-week ` : ""}backtest{span ? ` over ${span}` : ""}: what {single ? "these rules" : "each strategy's rules"} would have done on real ETH prices and trades, until {single ? "the strategy" : "it"} has a week of its own record.{" "}
-      <Link className="link" href="/how#result">How the backtest works</Link>
-    </p>
+    <>
+      {record?.ledger && pct !== null ? (
+        // One line, so the dollars never wrap away from the percentage they restate.
+        <span className="num1">
+          <Signed value={pct} /> <span className="note">{`· ${signedUsd(shownLedger(record.ledger).diff)} per $1,000`}</span>
+        </span>
+      ) : (
+        <span className="note">{record?.launch ? NO_PRICE : NO_DEPOSIT}</span>
+      )}
+      {note ? <span className="sub">{note}</span> : null}
+    </>
   );
 }
-

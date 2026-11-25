@@ -18,17 +18,6 @@ export function resample(series: number[], n: number): number[] {
   return out;
 }
 
-export type PathEnds = { putIn: number; hold: number; have: number };
-
-/**
- * Two straight lines from what was put in: one to what holding would be worth now, one to what the position is worth
- * now. Only the ends are data; the vault keeps no history of a position, so nothing between them is claimed.
- */
-export function straightSeries(p: PathEnds, n: number): { hold: number[]; strat: number[] } {
-  const at = (end: number) => Array.from({ length: n }, (_, i) => p.putIn + (end - p.putIn) * (n > 1 ? i / (n - 1) : 0));
-  return { hold: at(p.hold), strat: at(p.have) };
-}
-
 export type ChartOptions = {
   width: number;
   height: number;

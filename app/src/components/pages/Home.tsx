@@ -6,28 +6,25 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { StageCanvas } from "../art";
 import { RowPiece, pieceSlot } from "../RowPiece";
 import { Spark } from "../DotChart";
-import { BacktestNote, CreatorCell, Loading, LoadError, M, Signed, StateBlock, StrategyName } from "../ui";
-import { replayWeekLabel, useStale } from "../Shell";
+import { CreatorCell, Loading, LoadError, M, StateBlock, StrategyName, VsHolding } from "../ui";
+import { useStale } from "../Shell";
 import { usd } from "@/lib/copy";
-import { backtestSummary, exampleSeries, shownChange, shownResult, sparkDomain } from "@/lib/results";
-import { replayFor } from "@/lib/replay-match";
-import { useReplay, useWorld } from "@/lib/hooks";
+import { sparkDomain } from "@/lib/results";
+import { useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
-import { displayName, type StrategyView } from "@/lib/stats";
+import { daysText, rankedText } from "@/lib/live-words";
+import { displayName, rankedFrom, type StrategyView } from "@/lib/stats";
 
-type SortKey = "name" | "tvl" | "fees7d" | "depositors" | "result" | "change" | "cut";
+type SortKey = "name" | "tvl" | "vs" | "live" | "cut";
 
 export function Home() {
   const world = useWorld();
-  const replay = useReplay();
   const stale = useStale();
   const router = useRouter();
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: "name", dir: 1 });
 
-  const rows = useMemo(() => {
-    const data = replay.data;
-    return (world.data?.views ?? []).map((v) => ({ v, rp: data ? replayFor(v.strategy.config, data.data, data.settings) : null }));
-  }, [world.data, replay.data]);
+  const now = world.data?.now ?? 0;
+  const rows = useMemo(() => (world.data?.views ?? []).map((v) => ({ v, record: world.data?.records.get(v.id) })), [world.data]);
 
   const sorted = useMemo(() => {
     const val = (r: (typeof rows)[number]): number | string => {
@@ -36,16 +33,12 @@ export function Home() {
           return displayName(r.v.name).toLowerCase();
         case "tvl":
           return r.v.tvl;
-        case "fees7d":
-          return r.v.fees7d;
-        case "depositors":
-          return r.v.depositors;
+        case "vs":
+          return r.v.recordPct ?? -Infinity;
+        case "live":
+          return now - r.v.launchedAt;
         case "cut":
           return r.v.strategy.config.royaltyE6;
-        case "result":
-          return shownResult(r.v, r.rp)?.pct ?? -Infinity;
-        case "change":
-          return shownChange(r.v, r.rp)?.pct ?? -Infinity;
       }
     };
     return [...rows].sort((a, b) => {
@@ -53,9 +46,9 @@ export function Home() {
       const y = val(b);
       return (typeof x === "string" ? x.localeCompare(y as string) : x === y ? 0 : (x as number) - (y as number)) * sort.dir;
     });
-  }, [rows, sort]);
+  }, [rows, sort, now]);
 
-  const domain = sparkDomain(rows.map((r) => r.rp));
+  const domain = sparkDomain(rows.map((r) => r.record?.series ?? null));
   // The anvil shows the strategy under the pointer; left alone, the smith works through every strategy in turn.
   const views = world.data?.views ?? [];
   const [hot, setHot] = useState<number | null>(null);
@@ -95,9 +88,6 @@ export function Home() {
     </th>
   );
 
-  const rp = replay.data;
-  const week = rp ? replayWeekLabel(rp.data.times) : null;
-  const bt = backtestSummary(rows.map((r) => ({ view: r.v, replay: r.rp })));
   const slot = pieceSlot(rows.map((r) => r.v));
 
   let body;
@@ -123,18 +113,15 @@ export function Home() {
             <tr>
               {head("name", "Strategy")}
               <th>Creator</th>
-              <th>{week ? `${week.replace(/ \d{4}$/, "")}` : "Week"}</th>
+              <th>Since launch</th>
+              {head("vs", "vs just holding", "r")}
+              {head("live", "Live for", "r")}
               {head("tvl", "Deposited", "r")}
-              {head("fees7d", "7-day fees", "r")}
-              {head("depositors", "Depositors", "r")}
-              {head("change", "Return", "r")}
-              {head("result", "vs just holding", "r")}
               {head("cut", "Cut", "r")}
             </tr>
           </thead>
           <tbody>
-            {sorted.map(({ v, rp: r }) => {
-              const res = shownResult(v, r);
+            {sorted.map(({ v, record }) => {
               const c = v.strategy.config;
               return (
                 <tr
@@ -154,22 +141,16 @@ export function Home() {
                     </div>
                   </td>
                   <td><CreatorCell address={v.smith} /></td>
-                  <td>{r ? <Spark {...exampleSeries(r)} domain={domain} name="week" /> : <span className="note">—</span>}</td>
+                  <td>{record?.series ? <Spark strat={record.series.strat} hold={record.series.hold} putIn={record.series.putIn} domain={domain} name="since launch" /> : null}</td>
+                  <td className="r"><VsHolding record={record} pct={v.recordPct} note={rankedText(rankedFrom(v, now))} /></td>
+                  <td className="r"><M>{daysText(Math.max(0, now - v.launchedAt))}</M></td>
                   <td className="r"><M>{usd(v.tvl)}</M></td>
-                  <td className="r"><M>{usd(v.fees7d)}</M></td>
-                  <td className="r"><M>{String(v.depositors)}</M></td>
-                  <td className="r"><Signed value={shownChange(v, r)?.pct ?? null} /></td>
-                  <td className="r">
-                    <Signed value={res?.pct ?? null} />
-                    {!bt.all && res?.source === "replay" ? <span className="sub">backtest</span> : null}
-                  </td>
                   <td className="r"><M>{`${c.royaltyE6 / 10_000}%`}</M></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        {bt.any ? <BacktestNote some={!bt.all} weeks={bt.weeks} span={week} /> : null}
       </>
     );
 

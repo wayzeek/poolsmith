@@ -21,7 +21,7 @@ import { fallingWeeks } from "@/lib/market";
 import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useRecord, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import type { StrategyRecord } from "@/lib/world";
-import { comparedText, ledgerSentence, liveForText, shownLedger, signedUsd } from "@/lib/live-words";
+import { comparedText, ledgerSentence, liveForText, NO_DEPOSIT, NO_PRICE, shownLedger, signedUsd } from "@/lib/live-words";
 import { rankedFrom } from "@/lib/stats";
 import { bandLabel, bandPrices } from "@/lib/range";
 import { fmtPct } from "@/lib/format";
@@ -130,7 +130,7 @@ function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWor
             <p className="styleline">{styleLine(c)}</p>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
             <p className="muted" style={{ marginBottom: "var(--s3)" }}>{ageLine}</p>
-            <LiveLedger record={record} depositors={view.depositors} now={now} />
+            <LiveLedger record={record} depositors={view.depositors} now={now} width={lw} />
             <div className="strip" style={{ marginTop: "var(--s3)" }}>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
@@ -140,7 +140,7 @@ function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWor
               <section className="sec">
                 <h2>Your position</h2>
                 <div className="strip" style={{ marginTop: "var(--s3)" }}>
-                  <Stat label="Put in"><M>{pos.putInKnown ? usd(pos.putIn) : "—"}</M></Stat>
+                  <Stat label="Put in">{pos.putInKnown ? <M>{usd(pos.putIn)}</M> : <span className="muted">Not known</span>}</Stat>
                   <Stat label="Worth now"><M>{usd(pos.have)}</M></Stat>
                   <Stat label="Your money"><Signed value={pos.changePct} /></Stat>
                   <Stat label="vs just holding"><Signed value={pos.resultPct} /></Stat>
@@ -213,12 +213,12 @@ function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWor
  * The live record per $1,000 put in at launch: the four figures, the strategy against holding since launch, and where
  * the difference came from. Before the record exists, one line says why.
  */
-function LiveLedger({ record, depositors, now }: { record: StrategyRecord | undefined; depositors: number; now: number }) {
+function LiveLedger({ record, depositors, now, width }: { record: StrategyRecord | undefined; depositors: number; now: number; width: number }) {
   let body: ReactNode;
-  if (!record?.launch) body = <p className="muted">No one has deposited yet.</p>;
+  if (!record?.launch) body = <p className="muted">{`${NO_DEPOSIT}.`}</p>;
   // The vault keeps a sliver of locked shares for good, so the supply never reaches zero: count the holders instead.
   else if (depositors === 0) body = <p className="muted">Everyone has withdrawn.</p>;
-  else if (!record.ledger || !record.series) body = <p className="muted">Prices are not available right now, so figures cannot be shown.</p>;
+  else if (!record.ledger || !record.series) body = <p className="muted">{`${NO_PRICE}.`}</p>;
   else {
     const { series, launch } = record;
     const l = shownLedger(record.ledger);
@@ -231,7 +231,7 @@ function LiveLedger({ record, depositors, now }: { record: StrategyRecord | unde
           <Stat label="Fees earned"><M>{usd(l.fees)}</M></Stat>
         </div>
         <figure className="fig" style={{ margin: "var(--s3) 0 0" }}>
-          <DotChart strat={series.strat} hold={series.hold} putIn={series.putIn} name="Strategy" width={628} span={[fmtDay(launch.time), fmtDay(now)]} />
+          <DotChart strat={series.strat} hold={series.hold} putIn={series.putIn} name="Strategy" width={width} span={[fmtDay(launch.time), fmtDay(now)]} />
         </figure>
         <p className="note">{ledgerSentence(l)}</p>
         {l.diff < 0 ? <p className="note">Behind holding. Anyone behind holding pays the creator nothing.</p> : null}

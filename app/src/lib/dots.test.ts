@@ -1,19 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { placeLabels, bandModel, chartModel, lineCells, resample, spreadLabels, straightSeries } from "./dots.ts";
+import { placeLabels, bandModel, chartModel, lineCells, resample, spreadLabels } from "./dots.ts";
 
 test("resample keeps both ends", () => {
   assert.deepEqual(resample([0, 10], 3), [0, 5, 10]);
   assert.equal(resample([1, 2, 3, 4], 7)[6], 4);
-});
-
-test("a position path is two straight lines that start at put-in and ends at the real hold and value", () => {
-  const s = straightSeries({ putIn: 1000, hold: 932, have: 879 }, 50);
-  assert.equal(s.hold[0], 1000);
-  assert.equal(s.strat[0], 1000);
-  assert.ok(Math.abs(s.hold[49] - 932) < 1e-9);
-  assert.ok(Math.abs(s.strat[49] - 879) < 1e-9);
-  assert.ok(Math.abs(s.strat[25] - (1000 + (879 - 1000) * (25 / 49))) < 1e-9);
 });
 
 test("a line fills steep stretches so it stays unbroken", () => {

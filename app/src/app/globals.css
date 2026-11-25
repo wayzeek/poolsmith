@@ -574,7 +574,6 @@ td .cellflex>div{white-space:nowrap}
 
 /* ---- My positions: the pieces you hold, standing on one rack ---- */
 table.dense th.r,table.dense td.r{padding-left:var(--s2)}
-.tablenote{margin-top:var(--s2);max-width:72ch}
 .rowpiece{flex:none;display:flex;align-items:center;line-height:0}
 .rowpiece canvas.px{width:calc(var(--w)*1.5px)!important;height:calc(var(--h)*1.5px)!important}
 .shead > .piecetip{margin-left:auto;align-self:center;line-height:0}

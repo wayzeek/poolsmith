@@ -20,8 +20,6 @@ export type WithdrawalLog = {
   priceX96: bigint;
 };
 
-export type FeeLog = { strategyId: number; fee0: bigint; fee1: bigint; time: number };
-
 /** `putIn` is what the holder put in at the prices of their deposits, in USDC raw units, when it could be read. */
 export type Holder = { account: Address; data: AccountData; putIn?: number };
 
@@ -30,7 +28,6 @@ export type StrategyInputs = {
   name: string;
   holders: Holder[];
   withdrawals: WithdrawalLog[];
-  fees: FeeLog[];
   /** Unix time of the first deposit by anyone other than the creator, or null if there has been none. */
   firstOutsideDeposit?: number | null;
   /** Unix time of the strategy's first deposit, or its forge time if there has been none. */
@@ -53,8 +50,6 @@ export type StrategyView = {
   status: "open" | "retired";
   /** Everything the strategy holds, in dollars at the oracle price. */
   tvl: number;
-  /** Fees collected in the last 7 days, in dollars. */
-  fees7d: number;
   /** Unique accounts holding shares now. */
   depositors: number;
   /** Everyone's result against holding, after the creator's cut, as a percentage; null with nothing measured. */
@@ -88,7 +83,7 @@ const p96 = (x: bigint) => Number(x) / 2 ** 96;
  * of a withdrawal is its payout plus royalty minus its recorded result, at the price that withdrawal used.
  */
 export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): StrategyView {
-  const { strategy: s, holders, withdrawals, fees } = inp;
+  const { strategy: s, holders, withdrawals } = inp;
   const assets = strategyAssets(s, m.sqrtPool);
   const unpriced = m.staleness > ROYALTY_GRACE_AGE;
 
@@ -122,9 +117,6 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
     }
   }
 
-  const cutoff = now - WEEK;
-  const fees7d = fees.filter((f) => f.time >= cutoff).reduce((n, f) => n + Number(f.fee0) * m.price + Number(f.fee1), 0);
-
   return {
     id: s.id,
     name: inp.name,
@@ -133,7 +125,6 @@ export function strategyView(inp: StrategyInputs, m: PriceInputs, now: number): 
     hallmark: s.hallmark,
     status: s.retired ? "retired" : "open",
     tvl: usdOf(valueOf(assets, m.price)),
-    fees7d: usdOf(fees7d),
     depositors,
     resultPct: held > 0 ? (result / held) * 100 : null,
     recordPct: inp.recordPct ?? null,

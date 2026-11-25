@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { replayFor } from "./replay-match.ts";
 import { PRESETS } from "./rules-form.ts";
-import { exampleSeries, shownResult, sparkDomain } from "./results.ts";
+import { exampleSeries } from "./results.ts";
 import type { ReplayData, ReplaySettings } from "./replay.ts";
-import type { StrategyView } from "./stats.ts";
 
 const data = {
   times: [0, 3600],
@@ -23,15 +22,9 @@ test("a replay applies only to a strategy with exactly the replayed rules", () =
   assert.equal(replayFor(PRESETS.active.config, data, null), null);
 });
 
-test("the shown result is the live record once it is a week old, else the replay, else nothing", () => {
+test("the replay's example starts at $1,000 and scales holding the same way", () => {
   const rp = replayFor(PRESETS.active.config, data, settings);
-  const v = (weeks: number, pct: number | null) => ({ weeks, resultPct: pct }) as StrategyView;
-  assert.deepEqual(shownResult(v(1, 2), rp), { pct: 2, source: "live" });
-  assert.equal(shownResult(v(0, 2), rp)?.source, "replay");
-  assert.equal(shownResult(v(0, 2), null), null);
   const ex = exampleSeries(rp!);
   assert.equal(ex.strat[0], 1000);
   assert.equal(ex.hold[1], 950);
-  const [lo, hi] = sparkDomain([rp]);
-  assert.ok(lo < 900 && hi > 1000);
 });

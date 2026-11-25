@@ -4,10 +4,10 @@ import { feesPerShare, launchOf, liveRecord, recordSeries, valuePerShare, type L
 import { putInValue } from "./position.ts";
 import type { Deployment } from "./chains.ts";
 import type { StrategyData } from "./types.ts";
-import { countBandMoves, strategyView, type FeeLog, type Holder, type PriceInputs, type StrategyView } from "./stats.ts";
+import { countBandMoves, strategyView, type Holder, type PriceInputs, type StrategyView } from "./stats.ts";
 
 export type World = {
-  /** Timestamp of the latest block: "now" for weeks of record and the 7-day fee window. */
+  /** Timestamp of the latest block: "now" for weeks of record and the record's age. */
   now: number;
   views: StrategyView[];
   /** Current accounts, keyed `${id}:${lowercase address}`. */
@@ -39,9 +39,6 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
     const k = accountKey(dep.strategyId, dep.account);
     deposits.set(k, [...(deposits.get(k) ?? []), dep]);
   }
-
-  const feeTimes = await loadBlockTimes(client, chainId, logs.fees.map((f) => f.block));
-  const fees: FeeLog[] = logs.fees.map((f) => ({ strategyId: f.strategyId, fee0: f.fee0, fee1: f.fee1, time: feeTimes.get(f.block) ?? 0 }));
 
   const prices = await loadPricesAt(client, d, chainId, logs.deposits.map((x) => x.block), market.price);
   const earliest = (blocks: bigint[]) => blocks.reduce((a, b) => (a < b ? a : b));
@@ -80,7 +77,6 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
         name: logs.names.get(s.id) || `Strategy ${s.id}`,
         holders: [...holders.entries()].filter(([k]) => k.startsWith(`${s.id}:`)).map(([, h]) => h),
         withdrawals: logs.withdrawals.filter((w) => w.strategyId === s.id),
-        fees: fees.filter((f) => f.strategyId === s.id),
         firstOutsideDeposit: outsideBlock.has(s.id) ? (depositTimes.get(outsideBlock.get(s.id)!) ?? null) : null,
         // A missing block time falls back to the forge time, so the age is always a finite number.
         launchedAt: (firstBlock.has(s.id) ? depositTimes.get(firstBlock.get(s.id)!) : undefined) ?? Number(s.forgedAt),

@@ -11,7 +11,7 @@ export type BadgeInfo = { id: BadgeId; name: string; /** The rule, in plain word
 export const BADGES: BadgeInfo[] = [
   { id: "original", name: "Original", rule: "First to register its exact rules, not a copy." },
   { id: "first-strike", name: "First strike", rule: "Forged a first strategy." },
-  { id: "beat-holding", name: "Beat holding", rule: "Depositors ahead of holding a full week after the first deposit by someone other than the creator." },
+  { id: "beat-holding", name: "Beat holding", rule: "$1,000 put in at launch is ahead of holding after the cut, a full week after the first deposit by someone other than the creator." },
   { id: "royalty", name: "Royalty earned", rule: "Paid a creator's cut by someone else, so depositors came out ahead." },
   { id: "ranked", name: "Ranked", rule: "Live a week, and its band has moved at least once." },
 ];
@@ -19,13 +19,14 @@ export const BADGES: BadgeInfo[] = [
 export const badgeInfo = (id: BadgeId): BadgeInfo => BADGES.find((b) => b.id === id)!;
 
 /** Badges one strategy has earned. Original comes from the vault's own copy flag, never from a name. */
-type BadgeFacts = Pick<StrategyView, "strategy" | "launchedAt" | "bandMoves" | "resultPct" | "recordPct" | "outsideWeeks">;
+type BadgeFacts = Pick<StrategyView, "strategy" | "launchedAt" | "bandMoves" | "recordPct" | "outsideWeeks">;
 
 export function strategyBadges(v: BadgeFacts, now: number): BadgeId[] {
   const out: BadgeId[] = [];
   if (!v.strategy.isCopy) out.push("original");
   // The week counts from the first deposit by someone other than the creator, so a creator's own seed alone never starts it.
-  if (v.outsideWeeks >= 1 && v.resultPct !== null && v.resultPct > 0) out.push("beat-holding");
+  // It reads the live record, the figure every table shows, so the badge never contradicts the row it sits in.
+  if (v.outsideWeeks >= 1 && v.recordPct !== null && v.recordPct > 0) out.push("beat-holding");
   if (isRanked(v, now)) out.push("ranked");
   return out;
 }

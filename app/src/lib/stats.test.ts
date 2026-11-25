@@ -39,7 +39,6 @@ test("TVL, depositors and open status come from state; result is the holders' ah
       // 500 of 1000 shares are worth 500 USDC; they were put in as 400 USDC, so 100 ahead and a 20% cut of 100
       holders: [{ account: addr(2), data: acct(500n, 400_000_000n) }],
       withdrawals: [],
-      fees: [],
       launchedAt: 0,
       bandMoves: 0,
       recordPct: null,
@@ -61,7 +60,6 @@ test("realised withdrawals count: a holder who left behind drags the strategy's 
       holders: [{ account: addr(2), data: acct(500n, 500_000_000n) }],
       // withdrew 90 USDC worth against 100 held: -10
       withdrawals: [{ strategyId: 1, account: addr(3), payout0: 0n, payout1: 90_000_000n, royalty0: 0n, royalty1: 0n, resultVsHold: -10_000_000n, priceX96: 0n }],
-      fees: [],
       launchedAt: 0,
       bandMoves: 0,
       recordPct: null,
@@ -72,7 +70,7 @@ test("realised withdrawals count: a holder who left behind drags the strategy's 
   assert.ok(Math.abs((v.resultPct as number) - (-10 / 600) * 100) < 1e-9);
 });
 
-test("fees count only inside the last 7 days and a nobody-measured strategy has no result", () => {
+test("a nobody-measured strategy has no result", () => {
   const now = 10 * WEEK;
   const v = strategyView(
     {
@@ -80,10 +78,6 @@ test("fees count only inside the last 7 days and a nobody-measured strategy has 
       name: "A",
       holders: [],
       withdrawals: [],
-      fees: [
-        { strategyId: 1, fee0: 0n, fee1: 3_000_000n, time: now - 3600 },
-        { strategyId: 1, fee0: 0n, fee1: 9_000_000n, time: now - WEEK - 1 },
-      ],
       launchedAt: now - 2 * WEEK,
       bandMoves: 0,
       recordPct: null,
@@ -91,7 +85,6 @@ test("fees count only inside the last 7 days and a nobody-measured strategy has 
     market,
     now,
   );
-  assert.equal(v.fees7d, 3);
   assert.equal(v.resultPct, null);
   assert.equal(v.weeks, 2);
   assert.equal(v.launchedAt, now - 2 * WEEK);
