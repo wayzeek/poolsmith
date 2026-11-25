@@ -17,11 +17,9 @@ import {
   ResourceNotFoundRpcError,
   createWalletClient,
   decodeEventLog,
-  encodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
   http,
-  keccak256,
   parseAbi,
   parseEther,
   parseUnits,
@@ -35,12 +33,12 @@ import { estimateL1Fee } from "viem/op-stack";
 import { hookAbi, vaultAbi } from "@poolsmith/abi";
 import { AUTOPILOT, alignPlan, autopilotGasFor, backoffMs, spendable } from "./align-math.ts";
 import { log, type Config } from "./config.ts";
+import { poolIdOf, poolSlot, readPoolSqrt, type PoolKey } from "./pool.ts";
 
 const alignerAbi = parseAbi([
   "function alignAndRebalance((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bool zeroForOne, uint256 maxIn, uint160 sqrtPriceLimitX96, uint256[] strategyIds) payable returns (uint256 amountIn, uint256 amountOut)",
 ]);
 const managerAbi = parseAbi([
-  "function extsload(bytes32 slot) view returns (bytes32)",
   "event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)",
 ]);
 
@@ -124,21 +122,12 @@ export function startAligner(
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "POOL_MANAGER" }),
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "HOOK" }),
     ]);
-    const poolId = keccak256(
-      encodeAbiParameters(
-        [{ type: "address" }, { type: "address" }, { type: "uint24" }, { type: "int24" }, { type: "address" }],
-        [key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks],
-      ),
-    );
-    // Slot 6 of the PoolManager holds the pools mapping; a pool's slot0 is at keccak(poolId . 6).
-    const slot = keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [poolId, 6n]));
-    setup = { key, poolId, slot, manager, hook, usdc: key.currency1 };
+    setup = { key, poolId: poolIdOf(key), slot: poolSlot(key), manager, hook, usdc: key.currency1 };
     return setup;
   }
 
-  async function poolSqrt(s: NonNullable<typeof setup>): Promise<bigint> {
-    const raw = await publicClient.readContract({ address: s.manager, abi: managerAbi, functionName: "extsload", args: [s.slot] });
-    return BigInt(raw) & ((1n << 160n) - 1n);
+  function poolSqrt(s: NonNullable<typeof setup>): Promise<bigint> {
+    return readPoolSqrt(publicClient, s.manager, s.slot);
   }
 
   // The L2 gas and L1 data fee of the call, in wei, at the current gas price.
@@ -354,7 +343,6 @@ export function startAligner(
   publicClient.watchBlockNumber({ onBlockNumber: tick, emitOnBegin: true });
 }
 
-type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
 
 function shortMessage(error: unknown): string {
   if (error instanceof BaseError) return error.shortMessage;

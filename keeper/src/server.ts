@@ -1,10 +1,11 @@
 // Serves the indexed logs on localhost. GET /logs[?fromBlock=N] returns every vault log from that block (default all);
-// GET /status says how far the index has read. CORS is open because the app runs on another localhost port.
+// GET /status says how far the index has read; GET /snapshots returns the hourly strategy snapshots (snapshots.ts). CORS is open because the app runs on another localhost port.
 import { createServer, type ServerResponse } from "node:http";
 import { log, type Config } from "./config.ts";
 import type { Indexer } from "./indexer.ts";
+import type { Snapshots } from "./snapshots.ts";
 
-export function serve(config: Config, indexer: Indexer) {
+export function serve(config: Config, indexer: Indexer, snapshots: Snapshots) {
   const server = createServer((req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -18,6 +19,8 @@ export function serve(config: Config, indexer: Indexer) {
       if (!Number.isFinite(from)) return json(res, 400, { error: "bad fromBlock" });
       return json(res, 200, { ...meta, logs: indexer.logs.filter((l) => l.blockNumber >= from) });
     }
+    if (req.method === "GET" && url.pathname === "/snapshots")
+      return json(res, 200, { chainId: config.chain.id, vault: config.vault, rows: snapshots.rows });
     json(res, 404, { error: "not found" });
   });
   server.on("error", (e: NodeJS.ErrnoException) => {

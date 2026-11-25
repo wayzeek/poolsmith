@@ -1,7 +1,8 @@
-// The Poolsmith local service: one process that indexes the vault's logs into a JSON file, serves them over HTTP on
-// localhost, and (unless --no-keeper) runs the keeper that pokes strategies when their rules allow.
+// The Poolsmith local service: one process that indexes the vault's logs into a JSON file, takes an hourly snapshot
+// of every strategy (snapshots.ts), serves both over HTTP on localhost, and (unless --no-keeper) runs the keeper
+// that pokes strategies when their rules allow.
 //
-// Flags: --no-keeper  index and serve only, no key needed
+// Flags: --no-keeper  index, snapshot and serve only, no key needed
 //        --dry-run    run the keeper's checks but send nothing; needs KEEPER_ADDRESS, no key or password
 //        --align      also trade the pool back to the oracle price when it drifts outside the vault's band (see
 //                     aligner.ts); needs ALIGN_MAX_ETH and ALIGN_MAX_USDC, and cannot run with --no-keeper
@@ -15,6 +16,7 @@ import { Indexer } from "./indexer.ts";
 import { startKeeper } from "./keeper.ts";
 import { serve } from "./server.ts";
 import { loadSigner } from "./signer.ts";
+import { Snapshots } from "./snapshots.ts";
 
 const args = new Set(process.argv.slice(2));
 const noKeeper = args.has("--no-keeper");
@@ -39,10 +41,12 @@ if (!noKeeper) {
 }
 
 const indexer = new Indexer(config, client);
-serve(config, indexer);
+const snapshots = new Snapshots(config, client);
+serve(config, indexer, snapshots);
 indexer.start();
+snapshots.start();
 if (account) {
   if (alignSettings) startAligner(config, client, account, dryRun, alignSettings);
   startKeeper(config, client, account, dryRun);
 }
-else log("keeper off (--no-keeper): indexing and serving only");
+else log("keeper off (--no-keeper): indexing, snapshotting and serving only");
