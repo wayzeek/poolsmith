@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import type { Address, Hex, PublicClient } from "viem";
 import { vaultAbi } from "@poolsmith/abi";
-import { log, type Config } from "./config.ts";
+import { log, shortMessage, type Config } from "./config.ts";
 import { poolSlot, readPoolSqrt } from "./pool.ts";
 
 export type SnapStrategy = {
@@ -124,10 +124,10 @@ export class Snapshots {
     log(`resumed ${this.rows.length} hourly snapshots from ${this.file}`);
   }
 
-  private save() {
+  private save(rows: SnapshotRow[]) {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, serialize({ chainId: this.config.chain.id, vault: this.config.vault, rows: this.rows }));
+    writeFileSync(tmp, serialize({ chainId: this.config.chain.id, vault: this.config.vault, rows }));
     renameSync(tmp, this.file); // a crash mid-write leaves the previous file intact
   }
 
@@ -154,8 +154,9 @@ export class Snapshots {
       ids.map((id) => client.readContract({ address: vault, abi: vaultAbi, functionName: "getStrategy", args: [id], blockNumber })),
     );
     const row = toRow(Number(block.timestamp), blockNumber, sqrtPriceX96, oraclePriceX96, ids.map((id, i) => [id, strategies[i]]));
+    // Saved before it is kept: a failed save leaves no row in memory, so the retry cannot add the hour twice.
+    this.save([...this.rows, row]);
     this.rows.push(row);
-    this.save();
     log(`snapshot at block ${row.block}: ${row.strategies.length} strategies`);
   }
 
@@ -164,7 +165,7 @@ export class Snapshots {
       await this.take();
       return true;
     } catch (e) {
-      log(`snapshot failed: ${(e as { shortMessage?: string }).shortMessage ?? (e instanceof Error ? e.name : "unknown")}`);
+      log(`snapshot failed: ${shortMessage(e)}`);
       return false;
     }
   }

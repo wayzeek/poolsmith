@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { anvil, unichainSepolia } from "viem/chains";
-import { createPublicClient, http, isAddress, type Address, type Chain } from "viem";
+import { BaseError, createPublicClient, http, isAddress, type Address, type Chain } from "viem";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -68,6 +68,15 @@ function deployBlockFromBroadcast(chainId: number, vault: Address): number | und
 
 export function log(message: string) {
   console.log(`${new Date().toISOString()} ${message}`);
+}
+
+/**
+ * A failure in a few words for the log: viem's short message (its full one includes the RPC URL, which can carry an
+ * API key), else the error's own message.
+ */
+export function shortMessage(error: unknown): string {
+  if (error instanceof BaseError) return error.shortMessage;
+  return error instanceof Error ? error.message : "unknown error";
 }
 
 /** The PoolAligner address, checked so a typo fails at startup rather than as an RPC error mid-run. */

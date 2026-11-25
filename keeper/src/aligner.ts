@@ -32,7 +32,7 @@ import { unichainSepolia } from "viem/chains";
 import { estimateL1Fee } from "viem/op-stack";
 import { hookAbi, vaultAbi } from "@poolsmith/abi";
 import { AUTOPILOT, alignPlan, autopilotGasFor, backoffMs, spendable } from "./align-math.ts";
-import { log, type Config } from "./config.ts";
+import { log, shortMessage, type Config } from "./config.ts";
 import { poolIdOf, poolSlot, readPoolSqrt, type PoolKey } from "./pool.ts";
 
 const alignerAbi = parseAbi([
@@ -341,10 +341,4 @@ export function startAligner(
 
   log(`aligner on: PoolAligner ${aligner}, at most ${Number(settings.maxEth) / 1e18} ETH or ${Number(settings.maxUsdc) / 1e6} USDC a trade${dryRun ? " (dry run, sends nothing)" : ""}`);
   publicClient.watchBlockNumber({ onBlockNumber: tick, emitOnBegin: true });
-}
-
-
-function shortMessage(error: unknown): string {
-  if (error instanceof BaseError) return error.shortMessage;
-  return error instanceof Error ? error.message : "unknown error";
 }
