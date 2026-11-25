@@ -1,13 +1,17 @@
 // Opt-in pool aligner (--align). On Unichain Sepolia no arbitrageur watches the pool, so every Chainlink update leaves
 // it off the oracle, and while it sits outside the vault's band, forge and poke revert with PriceOutsideBand. This
-// trades the pool back to the oracle price from the keeper's own account through the deployed PoolAligner, which
-// stops at the limit price it is given and so never overshoots.
+// trades the pool back to the edge of the band on the side it left, as the backtest's arbitrageur does, from the
+// keeper's own account through the deployed PoolAligner, which stops at the limit price it is given and so never
+// overshoots.
+//
+// It checks on new blocks at most once every POLL_MS (4 seconds by default), and `alignNow` asks for one check at
+// once, which the trader calls after each trade when both run in one process.
 //
 // Safety: it never runs without --align; ALIGN_MAX_ETH and ALIGN_MAX_USDC cap what one trade may spend (no defaults:
 // the operator chooses how much of the account to put at risk); one transaction at a time; failures back off.
 //
 // Each trade also offers up to two strategies that are due to the hook's autopilot, so the swap that brings the pool
-// back to the oracle re-centres them too and the keeper is paid back their gas. That needs an explicit gas limit
+// back into the band re-centres them too and the keeper is paid back their gas. That needs an explicit gas limit
 // (AutopilotLib.gasFor): an estimate would land on the hook's skip path.
 //
 // The outside pool the zapper swaps through is aligned too, after the Poolsmith pool in the same round: a plain pool
@@ -45,14 +49,17 @@ export function readAlignSettings(env: NodeJS.ProcessEnv = process.env): AlignSe
   return readCaps(env, "--align", "ALIGN", "the aligner");
 }
 
-/** `dryRun` simulates and reports but sends nothing. */
+/**
+ * `dryRun` simulates and reports but sends nothing. Returns `alignNow`, which runs one check at once (outside the
+ * poll's spacing, inside its backoff), or straight after the check in flight when there is one.
+ */
 export function startAligner(
   config: Config,
   publicClient: PublicClient,
   account: Account,
   dryRun: boolean,
   settings: AlignSettings,
-) {
+): { alignNow: (block: bigint) => void } {
   const { chain, vault } = config;
   if (!config.aligner) throw new Error("--align needs an aligner: set ALIGNER, or add poolAligner to the deployment file");
   const aligner: Address = config.aligner;
@@ -62,6 +69,8 @@ export function startAligner(
   let failures = 0;
   let nextTryAt = 0;
   let lastCheckAt = 0;
+  // A block an `alignNow` asked about while a check was in flight; checked once that check ends.
+  let asked: bigint | undefined;
   // The last waiting reason said for each pool (keyed by its log label), so one pool's silence does not repeat the other's.
   const lastNotes = new Map<string, string>();
   let setup: { key: PoolKey; poolId: Hex; slot: Hex; manager: Address; hook: Address } | undefined;
@@ -207,7 +216,7 @@ export function startAligner(
       ? 0n
       : await publicClient.readContract({ address: usdc, abi: erc20Abi, functionName: "allowance", args: [account.address, aligner] });
     if (!zeroForOne && allowance < maxIn && dryRun) {
-      log(`block ${block}: ${label}dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would approve and sell up to ${fmt(maxIn)}`);
+      log(`block ${block}: ${label}dry run, pool ${dollars(sqrtBefore)} vs band edge ${dollars(limitSqrtX96)}: would approve and sell up to ${fmt(maxIn)}`);
       return;
     }
 
@@ -222,7 +231,7 @@ export function startAligner(
       }
       const { result, gas } = await simulateAlign(publicClient, chain, call(maxIn), approvedAt, dryRun, BACKOFF_BASE_MS);
       if (dryRun) {
-        log(`block ${block}: ${label}dry run, pool ${dollars(sqrtBefore)} vs oracle ${dollars(limitSqrtX96)}: would sell up to ${fmt(maxIn)}, simulated spend ${fmt(result[0])} for ${zeroForOne ? `${Number(result[1]) / 1e6} USDC` : `${Number(result[1]) / 1e18} ETH`}`);
+        log(`block ${block}: ${label}dry run, pool ${dollars(sqrtBefore)} vs band edge ${dollars(limitSqrtX96)}: would sell up to ${fmt(maxIn)}, simulated spend ${fmt(result[0])} for ${zeroForOne ? `${Number(result[1]) / 1e6} USDC` : `${Number(result[1]) / 1e18} ETH`}`);
         return;
       }
       const receipt = await sendAlign(publicClient, walletClient, chain, call(maxIn), gas);
@@ -239,7 +248,7 @@ export function startAligner(
       }
       await setAsideSkipped(publicClient, vault, setAside, block, due, receipt.blockNumber);
       const offered = due.length > 0 ? `, offered strategies ${due.join(" and ")} to the autopilot` : "";
-      log(`block ${block}: ${label}aligned in ${hash}: pool ${dollars(sqrtBefore)} -> ${dollars(after)} (oracle ${dollars(limitSqrtX96)}), ${swapped || `offered up to ${fmt(maxIn)} of ${sell}`}${offered}`);
+      log(`block ${block}: ${label}aligned in ${hash}: pool ${dollars(sqrtBefore)} -> ${dollars(after)} (band edge ${dollars(limitSqrtX96)}), ${swapped || `offered up to ${fmt(maxIn)} of ${sell}`}${offered}`);
     } finally {
       // The allowance was for this trade only; none is left standing.
       if (resetAllowance && !dryRun) {
@@ -252,9 +261,14 @@ export function startAligner(
     }
   }
 
-  async function tick(block: bigint) {
+  // `prompt` skips the poll's spacing for one check that alignNow asked for; the backoff after a failure still holds.
+  async function tick(block: bigint, prompt = false) {
     const now = Date.now();
-    if (busy || now < nextTryAt || now - lastCheckAt < config.pollMs) return;
+    if (busy) {
+      if (prompt) asked = block;
+      return;
+    }
+    if (now < nextTryAt || (!prompt && now - lastCheckAt < config.pollMs)) return;
     busy = true;
     lastCheckAt = now;
     try {
@@ -268,9 +282,15 @@ export function startAligner(
       log(`block ${block}: alignment failed: ${shortMessage(error)}; retrying in ${wait / 1000}s`);
     } finally {
       busy = false;
+      if (asked !== undefined) {
+        const next = asked;
+        asked = undefined;
+        void tick(next, true);
+      }
     }
   }
 
   log(`aligner on: PoolAligner ${aligner}, at most ${Number(settings.maxEth) / 1e18} ETH or ${Number(settings.maxUsdc) / 1e6} USDC a trade${dryRun ? " (dry run, sends nothing)" : ""}`);
-  publicClient.watchBlockNumber({ onBlockNumber: tick, emitOnBegin: true });
+  publicClient.watchBlockNumber({ onBlockNumber: (block) => tick(block), emitOnBegin: true });
+  return { alignNow: (block) => void tick(block, true) };
 }

@@ -1,12 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AUTOPILOT, alignPlan, autopilotGasFor, backoffMs, insideBand, outsidePlan, sqrtFromPriceX96, spendable } from "./align-math.ts";
+import {
+  AUTOPILOT,
+  alignPlan,
+  autopilotGasFor,
+  backoffMs,
+  bandEdges,
+  insideBand,
+  outsidePlan,
+  priceFromSqrt,
+  sqrtFromPriceX96,
+  spendable,
+} from "./align-math.ts";
 
 const Q96 = 2n ** 96n;
 /** About $4000 per ETH: 4e-9 USDC raw per wei. */
 const oracle = (Q96 * 4n) / 1_000_000_000n;
 const fees = { sell: 1950n, buy: 1950n };
 const at = (ppm: bigint) => sqrtFromPriceX96((oracle * ppm) / 1_000_000n);
+/** The band's edge prices: (1 - fBuy) Q below, Q / (1 - fSell) above. */
+const lowerPrice = (f: { buy: bigint }) => (oracle * (1_000_000n - f.buy)) / 1_000_000n;
+const upperPrice = (f: { sell: bigint }) => (oracle * 1_000_000n) / (1_000_000n - f.sell);
+const within1 = (a: bigint, b: bigint) => assert.ok(a - b <= 1n && b - a <= 1n, `${a} is not within 1 of ${b}`);
 
 test("the oracle's own sqrt price is inside the band and needs no swap", () => {
   assert.equal(insideBand(sqrtFromPriceX96(oracle), oracle, fees), true);
@@ -21,13 +36,38 @@ test("the band edges follow each side's fee", () => {
   assert.equal(insideBand(at(991_000n), oracle, { sell: 0n, buy: 10_000n }), true);
 });
 
-test("a pool above the oracle sells ETH, one below sells USDC, both limited at the oracle price", () => {
+test("a pool above the band sells ETH down to its upper edge, one below sells USDC up to its lower edge", () => {
   const above = alignPlan(at(1_006_000n), oracle, fees);
   assert.equal(above?.zeroForOne, true);
-  assert.equal(above?.limitSqrtX96, sqrtFromPriceX96(oracle));
+  assert.equal(above?.limitSqrtX96, bandEdges(oracle, fees)?.upper);
+  within1(priceFromSqrt(above!.limitSqrtX96), upperPrice(fees));
   const below = alignPlan(at(994_000n), oracle, fees);
   assert.equal(below?.zeroForOne, false);
-  assert.equal(below?.limitSqrtX96, sqrtFromPriceX96(oracle));
+  assert.equal(below?.limitSqrtX96, bandEdges(oracle, fees)?.lower);
+  within1(priceFromSqrt(below!.limitSqrtX96), lowerPrice(fees));
+});
+
+test("limit leaves the pool inside the band, on both sides and with uneven fees", () => {
+  for (const f of [fees, { sell: 1950n, buy: 2500n }, { sell: 242n, buy: 148n }, { sell: 450n, buy: 450n }]) {
+    for (const ppm of [900_000n, 990_000n, 1_010_000n, 1_100_000n]) {
+      const plan = alignPlan(at(ppm), oracle, f);
+      assert.notEqual(plan, null);
+      assert.equal(insideBand(plan!.limitSqrtX96, oracle, f), true, `fees ${f.sell}/${f.buy} from ${ppm}`);
+    }
+  }
+});
+
+test("the lower edge is one above the rounded-down root, which can land a unit below the band", () => {
+  const f = { sell: 1950n, buy: 2500n };
+  const root = sqrtFromPriceX96(lowerPrice(f));
+  assert.equal(bandEdges(oracle, f)?.lower, root + 1n);
+  assert.equal(bandEdges(oracle, f)?.upper, sqrtFromPriceX96(upperPrice(f)));
+});
+
+test("a pool exactly at a band edge is inside and needs no swap", () => {
+  const edges = bandEdges(oracle, fees)!;
+  assert.equal(alignPlan(edges.lower, oracle, fees), null);
+  assert.equal(alignPlan(edges.upper, oracle, fees), null);
 });
 
 test("without an oracle price there is nothing to align to", () => {
@@ -81,16 +121,20 @@ test("the outside pool is left alone within its own fee of the oracle, on either
 });
 
 test("the outside pool is aligned once it is further than its fee above or below the oracle", () => {
+  const fee = { sell: 450n, buy: 450n };
   const above = outsidePlan(at(1_000_500n), oracle, 450n);
   assert.equal(above?.zeroForOne, true);
-  assert.equal(above?.limitSqrtX96, sqrtFromPriceX96(oracle));
+  assert.equal(above?.limitSqrtX96, bandEdges(oracle, fee)?.upper);
+  const below = outsidePlan(at(999_500n), oracle, 450n);
+  assert.equal(below?.limitSqrtX96, bandEdges(oracle, fee)?.lower);
+  assert.equal(insideBand(below!.limitSqrtX96, oracle, fee), true);
   assert.equal(outsidePlan(at(999_500n), oracle, 450n)?.zeroForOne, false);
 });
 
-test("the outside pool 33% above the oracle sells ETH down to the oracle's sqrt price", () => {
+test("the outside pool 33% above the oracle sells ETH down to its fee above the oracle", () => {
   const plan = outsidePlan(at(1_330_000n), oracle, 450n);
   assert.equal(plan?.zeroForOne, true);
-  assert.equal(plan?.limitSqrtX96, sqrtFromPriceX96(oracle));
+  within1(priceFromSqrt(plan!.limitSqrtX96), upperPrice({ sell: 450n }));
 });
 
 test("outsidePlan is alignPlan with the pool's fee on both sides", () => {

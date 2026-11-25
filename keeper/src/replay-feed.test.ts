@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   type Cursor,
@@ -7,18 +10,21 @@ import {
   blockClock,
   dueAt,
   groupByBlock,
+  loadSwaps,
   medianSpacing,
   reanchor,
   scale,
 } from "./replay-feed.ts";
 
 const E18 = 10n ** 18n;
-const swap = (block: number, logIndex: number, usdc: bigint, weth: bigint, liquidity = 7n): MainnetSwap => ({
+/** A flat 1,000 sqrt price by default, so the price never moves and every side's move is 0. */
+const swap = (block: number, logIndex: number, usdc: bigint, weth: bigint, liquidity = 7n, sqrtPriceX96 = 1000n): MainnetSwap => ({
   block,
   logIndex,
   usdc,
   weth,
   liquidity,
+  sqrtPriceX96,
 });
 /** Twelve seconds a block from block 100 at time 1,000. */
 const clock = blockClock([
@@ -29,7 +35,7 @@ const clock = blockClock([
 test("two WETH-in swaps in one block sum into one sellEth trade with the last row's liquidity", () => {
   const trades = groupByBlock([swap(100, 1, -4000n, 1n * E18, 5n), swap(100, 2, -8000n, 2n * E18, 6n)], clock);
   assert.equal(trades.length, 1);
-  assert.deepEqual(trades[0].sellEth, { amountIn: 3n * E18, liquidity: 6n });
+  assert.deepEqual(trades[0].sellEth, { amountIn: 3n * E18, liquidity: 6n, moveE6: 0n });
   assert.equal(trades[0].buyEth, null);
   assert.equal(trades[0].block, 100);
   assert.equal(trades[0].time, 1_000);
@@ -38,11 +44,56 @@ test("two WETH-in swaps in one block sum into one sellEth trade with the last ro
 test("a block with swaps both ways gives one trade per side", () => {
   const trades = groupByBlock([swap(101, 1, 4000n, -E18, 5n), swap(101, 2, -4000n, E18, 9n), swap(102, 0, 10n, -1n)], clock);
   assert.equal(trades.length, 2);
-  assert.deepEqual(trades[0].buyEth, { amountIn: 4000n, liquidity: 5n });
-  assert.deepEqual(trades[0].sellEth, { amountIn: E18, liquidity: 9n });
+  assert.deepEqual(trades[0].buyEth, { amountIn: 4000n, liquidity: 5n, moveE6: 0n });
+  assert.deepEqual(trades[0].sellEth, { amountIn: E18, liquidity: 9n, moveE6: 0n });
   assert.equal(trades[0].time, 1_012);
-  assert.deepEqual(trades[1].buyEth, { amountIn: 10n, liquidity: 7n });
+  assert.deepEqual(trades[1].buyEth, { amountIn: 10n, liquidity: 7n, moveE6: 0n });
   assert.equal(trades[1].sellEth, null);
+});
+
+// Mainnet's sqrt price is WETH per USDC, so WETH in raises it and lowers ours. Each swap's move is
+// |s^2 - prev^2| / s^2 in millionths, rounded down: 1,000 -> 1,010 is 20,100e6 / 1,020,100 = 19,703;
+// 1,010 -> 1,020 is 20,300e6 / 1,040,400 = 19,511; 1,010 -> 1,000 is 20,100e6 / 1,000,000 = 20,100.
+
+test("a one-swap side moves by that swap's own move from the previous row's price", () => {
+  const trades = groupByBlock([swap(99, 0, 1n, -1n, 7n, 1000n), swap(100, 0, -4000n, E18, 7n, 1010n)], clock);
+  assert.equal(trades[1].sellEth?.moveE6, 19_703n);
+});
+
+test("two same-direction swaps in one block add their moves", () => {
+  const trades = groupByBlock(
+    [swap(99, 0, 1n, -1n, 7n, 1000n), swap(100, 0, -4000n, E18, 7n, 1010n), swap(100, 1, -4000n, E18, 7n, 1020n)],
+    clock,
+  );
+  assert.equal(trades[1].sellEth?.moveE6, 19_703n + 19_511n);
+  assert.equal(trades[1].buyEth, null);
+});
+
+test("interleaved buys and sells in one block keep their gross moves apart", () => {
+  const trades = groupByBlock(
+    [
+      swap(99, 0, 1n, -1n, 7n, 1000n),
+      swap(100, 0, -4000n, E18, 7n, 1010n),
+      swap(100, 1, 4000n, -E18, 7n, 1000n),
+      swap(100, 2, -4000n, E18, 7n, 1010n),
+    ],
+    clock,
+  );
+  assert.equal(trades[1].sellEth?.moveE6, 2n * 19_703n);
+  assert.equal(trades[1].buyEth?.moveE6, 20_100n);
+});
+
+test("the first swap in the files has no previous row, so it moves 0", () => {
+  const trades = groupByBlock([swap(100, 0, -4000n, E18, 7n, 1010n), swap(100, 1, -4000n, E18, 7n, 1020n)], clock);
+  assert.equal(trades[0].sellEth?.moveE6, 19_511n);
+});
+
+test("loadSwaps reads mainnet's post-swap sqrt price", () => {
+  const dir = mkdtempSync(join(tmpdir(), "replay-feed-"));
+  const file = join(dir, "swaps.csv");
+  writeFileSync(file, "block,logIndex,amountUsdc,amountWeth,liquidity,sqrtPriceX96\n100,3,-4000,1000,7,1234567\n");
+  assert.deepEqual(loadSwaps([file]), [{ block: 100, logIndex: 3, usdc: -4000n, weth: 1000n, liquidity: 7n, sqrtPriceX96: 1234567n }]);
+  rmSync(dir, { recursive: true });
 });
 
 test("the block clock interpolates between points and extrapolates past both ends", () => {

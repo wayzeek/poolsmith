@@ -1,45 +1,56 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { insideBand, priceFromSqrt, sqrtFromPriceX96 } from "./align-math.ts";
-import { tradeLimit } from "./trader-math.ts";
+import { priceFromSqrt, sqrtFromPriceX96 } from "./align-math.ts";
+import { BACKSTOP_E6, followLimit } from "./trader-math.ts";
 
 const Q96 = 2n ** 96n;
 /** About $4000 per ETH: 4e-9 USDC raw per wei. */
 const oracle = (Q96 * 4n) / 1_000_000_000n;
-const fees = { sell: 1950n, buy: 2500n };
 const at = (ppm: bigint) => sqrtFromPriceX96((oracle * ppm) / 1_000_000n);
-const within1 = (a: bigint, b: bigint) => assert.ok(a - b <= 1n && b - a <= 1n, `${a} is not within 1 of ${b}`);
+/** Within a billionth of `expected`, which covers the integer roots. */
+const near = (actual: bigint, expected: bigint) =>
+  assert.ok((actual > expected ? actual - expected : expected - actual) * 1_000_000_000n <= expected, `${actual} is not near ${expected}`);
 
-test("selling ETH from the oracle price stops at the band's lower edge, on the sqrt scale", () => {
-  const v = tradeLimit(sqrtFromPriceX96(oracle), oracle, fees, true);
-  assert.notEqual(v, null);
-  within1(priceFromSqrt(v!), (oracle * (1_000_000n - fees.buy)) / 1_000_000n);
+test("the backstop is 5% either side of the oracle", () => {
+  assert.equal(BACKSTOP_E6, 50_000n);
 });
 
-test("buying ETH from the oracle price stops at the band's upper edge", () => {
-  const v = tradeLimit(sqrtFromPriceX96(oracle), oracle, fees, false);
-  assert.notEqual(v, null);
-  within1(priceFromSqrt(v!), (oracle * 1_000_000n) / (1_000_000n - fees.sell));
+test("selling ETH moves the pool's price down by mainnet's move", () => {
+  const v = followLimit(at(1_000_000n), oracle, 10_000n, true);
+  assert.ok(v !== null && v < at(1_000_000n));
+  near(priceFromSqrt(v), (oracle * 990_000n) / 1_000_000n);
 });
 
-test("both limits leave the pool inside the band, so a trade that runs to its limit never blocks forging", () => {
-  for (const sellEth of [true, false]) {
-    const v = tradeLimit(sqrtFromPriceX96(oracle), oracle, fees, sellEth);
-    assert.equal(insideBand(v!, oracle, fees), true, sellEth ? "lower edge" : "upper edge");
-  }
+test("buying ETH moves the pool's price up by mainnet's move", () => {
+  const v = followLimit(at(1_000_000n), oracle, 10_000n, false);
+  assert.ok(v !== null && v > at(1_000_000n));
+  near(priceFromSqrt(v), (oracle * 1_010_000n) / 1_000_000n);
 });
 
-test("a pool already below the lower edge has no room to sell ETH into", () => {
-  assert.equal(tradeLimit(at(990_000n), oracle, fees, true), null);
-  // The other side still has room, all the way up to the upper edge.
-  assert.notEqual(tradeLimit(at(990_000n), oracle, fees, false), null);
+test("the move is taken from the pool's own price, not the oracle's", () => {
+  const v = followLimit(at(1_030_000n), oracle, 10_000n, true);
+  near(priceFromSqrt(v!), (oracle * 1_030_000n * 990_000n) / 10n ** 12n);
 });
 
-test("a pool already above the upper edge has no room to buy ETH into", () => {
-  assert.equal(tradeLimit(at(1_010_000n), oracle, fees, false), null);
+test("a move past the backstop stops at 5% from the oracle on either side", () => {
+  assert.equal(followLimit(at(1_000_000n), oracle, 100_000n, true), at(950_000n));
+  assert.equal(followLimit(at(1_000_000n), oracle, 100_000n, false), at(1_050_000n));
+  // From 3% above, a 3% buy would reach 6.09%: clamped at 5%.
+  assert.equal(followLimit(at(1_030_000n), oracle, 30_000n, false), at(1_050_000n));
 });
 
-test("an oracle without a price gives no limit", () => {
-  assert.equal(tradeLimit(sqrtFromPriceX96(oracle), 0n, fees, true), null);
-  assert.equal(tradeLimit(sqrtFromPriceX96(oracle), 0n, fees, false), null);
+test("a pool at or past the backstop on the trade's side has no room, but the other side does", () => {
+  assert.equal(followLimit(at(950_000n), oracle, 10_000n, true), null);
+  assert.equal(followLimit(at(940_000n), oracle, 10_000n, true), null);
+  assert.notEqual(followLimit(at(940_000n), oracle, 10_000n, false), null);
+  assert.equal(followLimit(at(1_050_000n), oracle, 10_000n, false), null);
+  assert.equal(followLimit(at(1_060_000n), oracle, 10_000n, false), null);
+  assert.notEqual(followLimit(at(1_060_000n), oracle, 10_000n, true), null);
+});
+
+test("no move, or no oracle price, gives no limit", () => {
+  assert.equal(followLimit(at(1_000_000n), oracle, 0n, true), null);
+  assert.equal(followLimit(at(1_000_000n), oracle, 0n, false), null);
+  assert.equal(followLimit(at(1_000_000n), 0n, 10_000n, true), null);
+  assert.equal(followLimit(at(1_000_000n), 0n, 10_000n, false), null);
 });

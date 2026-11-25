@@ -2,11 +2,19 @@
 // for the testnet pool, replayed at real speed. Only loadSwaps and loadBlocks touch the disk; the rest is pure.
 import { readFileSync } from "node:fs";
 
-/** One mainnet swap. Amounts are raw units signed from the pool's side: positive flowed into the pool. */
-export type MainnetSwap = { block: number; logIndex: number; usdc: bigint; weth: bigint; liquidity: bigint };
+/**
+ * One mainnet swap. Amounts are raw units signed from the pool's side: positive flowed into the pool. `sqrtPriceX96`
+ * is the mainnet pool's price after the swap, in its own order (token0 USDC, token1 WETH), so it runs the other way
+ * from ours, where ETH is currency0.
+ */
+export type MainnetSwap = { block: number; logIndex: number; usdc: bigint; weth: bigint; liquidity: bigint; sqrtPriceX96: bigint };
 
-/** What flowed in on one side within a block, with the mainnet pool's liquidity after the side's last swap. */
-export type Side = { amountIn: bigint; liquidity: bigint };
+/**
+ * What flowed in on one side within a block, with the mainnet pool's liquidity after the side's last swap, and
+ * `moveE6`, the gross relative move those swaps made in our price, in millionths: each swap's own move from the
+ * previous row's post-swap price, summed over the side's swaps.
+ */
+export type Side = { amountIn: bigint; liquidity: bigint; moveE6: bigint };
 
 /** One block of mainnet flow. sellEth is WETH in (raw wei), buyEth is USDC in (raw 6-decimal units). */
 export type Trade = { time: number; block: number; sellEth: Side | null; buyEth: Side | null };
@@ -24,13 +32,14 @@ export function loadSwaps(files: string[]): MainnetSwap[] {
   const swaps: MainnetSwap[] = [];
   for (const file of files) {
     for (const line of lines(file)) {
-      const [block, logIndex, usdc, weth, liquidity] = line.split(",");
+      const [block, logIndex, usdc, weth, liquidity, sqrtPriceX96] = line.split(",");
       swaps.push({
         block: Number(block),
         logIndex: Number(logIndex),
         usdc: BigInt(usdc),
         weth: BigInt(weth),
         liquidity: BigInt(liquidity),
+        sqrtPriceX96: BigInt(sqrtPriceX96),
       });
     }
   }
@@ -70,20 +79,39 @@ export function blockClock(rows: { block: number; timestamp: number }[]): (block
 }
 
 /**
+ * How far one swap moved our price, in millionths of it, from the previous row's mainnet sqrt price to its own. Ours
+ * is the inverse of mainnet's, so it moved by (prev^2 - now^2) / now^2: down when WETH came in (mainnet's sqrt price
+ * rose), up when USDC came in. Rounded down, and 0 when the swap moved the price against its own direction.
+ */
+function swapMoveE6(prev: bigint, now: bigint, sellEth: boolean): bigint {
+  const diff = sellEth ? now * now - prev * prev : prev * prev - now * now;
+  return diff > 0n ? (diff * 1_000_000n) / (now * now) : 0n;
+}
+
+/**
  * Folds the swaps (in block order) into one trade per block. A block is a single moment to the hook, so every
  * swap in it that sent WETH in adds to sellEth and every one that sent USDC in adds to buyEth. The sides stay gross,
- * not netted, as the testnet pool sees both directions' flow and fees.
+ * not netted, as the testnet pool sees both directions' flow and fees, and so do their moves. The first swap has no
+ * previous row and moves 0.
  */
 export function groupByBlock(swaps: MainnetSwap[], clock: (block: number) => number): Trade[] {
   const trades: Trade[] = [];
   let current: Trade | null = null;
+  let prev: bigint | null = null;
   for (const s of swaps) {
     if (current === null || current.block !== s.block) {
       current = { time: clock(s.block), block: s.block, sellEth: null, buyEth: null };
       trades.push(current);
     }
-    if (s.weth > 0n) current.sellEth = { amountIn: (current.sellEth?.amountIn ?? 0n) + s.weth, liquidity: s.liquidity };
-    else if (s.usdc > 0n) current.buyEth = { amountIn: (current.buyEth?.amountIn ?? 0n) + s.usdc, liquidity: s.liquidity };
+    const sellEth = s.weth > 0n;
+    if (sellEth || s.usdc > 0n) {
+      const move = prev === null ? 0n : swapMoveE6(prev, s.sqrtPriceX96, sellEth);
+      const side = sellEth ? current.sellEth : current.buyEth;
+      const next = { amountIn: (side?.amountIn ?? 0n) + (sellEth ? s.weth : s.usdc), liquidity: s.liquidity, moveE6: (side?.moveE6 ?? 0n) + move };
+      if (sellEth) current.sellEth = next;
+      else current.buyEth = next;
+    }
+    prev = s.sqrtPriceX96;
   }
   return trades;
 }

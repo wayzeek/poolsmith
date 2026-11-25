@@ -3,10 +3,12 @@
 // in order and at the same spacing in time as on mainnet, looping after the last (replay-feed.ts builds the schedule).
 //
 // Each side of a mainnet block keeps its direction and is scaled by our active liquidity over the mainnet pool's, so
-// it moves our price as much as it moved mainnet's. Its price limit is the edge of the vault's band around the
-// current oracle price on the side it moves the pool (trader-math.ts), so a trade never leaves the pool where forging
-// and band moves revert; the aligner pulls it back to the oracle afterwards. Each swap goes through the PoolAligner
-// and offers the strategies that are due to the autopilot, as the app's swaps do.
+// it moves our price as much as it moved mainnet's. Its price limit is our pool's price moved as far as that side
+// moved mainnet's, within a 5% backstop around the oracle (trader-math.ts), as the backtest stops each swap at
+// mainnet's post-swap price. A trade can leave the pool outside the vault's band, where forging and band moves revert
+// until the aligner pulls it back to the band's edge; with --align in the same process the trader asks for that check
+// as soon as each trade lands. Each swap goes through the PoolAligner and offers the strategies that are due to the
+// autopilot, as the app's swaps do.
 //
 // Safety: it never runs without --trade; TRADE_MAX_ETH and TRADE_MAX_USDC cap one trade (no defaults); it sends from
 // its own account, never the keeper's, one transaction at a time; a failed trade is logged and dropped, never resent,
@@ -19,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createWalletClient, erc20Abi, http, type Account, type Address, type Hex, type PublicClient, type TransactionReceipt } from "viem";
-import { hookAbi, vaultAbi } from "@poolsmith/abi";
+import { vaultAbi } from "@poolsmith/abi";
 import { MAX_ORACLE_AGE_E6, autopilotGasFor, spendable, sqrtFromPriceX96 } from "./align-math.ts";
 import { log, readCaps, shortMessage, type Caps, type Config } from "./config.ts";
 import { dueStrategies, setAsideSkipped, type SetAside } from "./due.ts";
@@ -39,7 +41,7 @@ import {
   scale,
 } from "./replay-feed.ts";
 import { GAS_RESERVE_FACTOR, alignRequest, approveAligner, encodeAlign, gasCost, paidFor, poolSwap, sendAlign, simulateAlign } from "./send.ts";
-import { tradeLimit } from "./trader-math.ts";
+import { BACKSTOP_E6, followLimit } from "./trader-math.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 /** The swap files, one a week; each has its block,timestamp points beside it as `<file>.blocks.csv`. */
@@ -68,8 +70,18 @@ const eth = (n: bigint) => `${Number(n) / 1e18} ETH`;
 const usdc = (n: bigint) => `${Number(n) / 1e6} USDC`;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** `dryRun` reads and simulates but sends nothing and writes no cursor. */
-export function startTrader(config: Config, publicClient: PublicClient, account: Account, dryRun: boolean, opts: Caps) {
+/**
+ * `dryRun` reads and simulates but sends nothing and writes no cursor. `afterTrade`, when given, is called with the
+ * block of each trade's receipt (the aligner's `alignNow`), so the pool is pulled back without waiting for its poll.
+ */
+export function startTrader(
+  config: Config,
+  publicClient: PublicClient,
+  account: Account,
+  dryRun: boolean,
+  opts: Caps,
+  afterTrade?: (block: bigint) => void,
+) {
   const { chain, vault } = config;
   if (!config.aligner) throw new Error("--trade needs an aligner: set ALIGNER, or add poolAligner to the deployment file");
   const aligner: Address = config.aligner;
@@ -87,7 +99,7 @@ export function startTrader(config: Config, publicClient: PublicClient, account:
   let cursor = loadCursor();
   let stopped = false;
   const setAside: SetAside = new Map();
-  let setup: { key: PoolKey; poolId: Hex; slot: Hex; manager: Address; hook: Address; usdc: Address } | undefined;
+  let setup: { key: PoolKey; poolId: Hex; slot: Hex; manager: Address; usdc: Address } | undefined;
 
   // Spend since the last daily line.
   let spend = { sentEth: 0n, sentUsdc: 0n, gotEth: 0n, gotUsdc: 0n, gas: 0n, trades: 0 };
@@ -133,12 +145,11 @@ export function startTrader(config: Config, publicClient: PublicClient, account:
 
   async function load() {
     if (setup) return setup;
-    const [key, manager, hook] = await Promise.all([
+    const [key, manager] = await Promise.all([
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "poolKey" }),
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "POOL_MANAGER" }),
-      publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "HOOK" }),
     ]);
-    setup = { key, poolId: poolIdOf(key), slot: poolSlot(key), manager, hook, usdc: key.currency1 };
+    setup = { key, poolId: poolIdOf(key), slot: poolSlot(key), manager, usdc: key.currency1 };
     return setup;
   }
 
@@ -162,8 +173,7 @@ export function startTrader(config: Config, publicClient: PublicClient, account:
     const s = await load();
     const label = `trade ${n} of ${trades.length} (mainnet block ${t.block}) ${sellEth ? "sell ETH" : "buy ETH"}`;
     const fmt = sellEth ? eth : usdc;
-    const [fees, [priceX96, age], pool] = await Promise.all([
-      publicClient.readContract({ address: s.hook, abi: hookAbi, functionName: "getFee" }),
+    const [[priceX96, age], pool] = await Promise.all([
       publicClient.readContract({ address: vault, abi: vaultAbi, functionName: "oraclePrice" }),
       readPoolState(publicClient, s.manager, s.slot),
     ]);
@@ -175,12 +185,16 @@ export function startTrader(config: Config, publicClient: PublicClient, account:
       return true;
     }
     if (priceX96 === 0n || age > MAX_ORACLE_AGE_E6) {
-      log(`${label}: oracle has no fresh price, so there is no band to limit the trade; skipped`);
+      log(`${label}: oracle has no fresh price, so there is no backstop to limit the trade; skipped`);
       return true;
     }
-    const limit = tradeLimit(pool.sqrtX96, priceX96, { sell: BigInt(fees[0]), buy: BigInt(fees[1]) }, sellEth);
+    if (side.moveE6 === 0n) {
+      log(`${label}: mainnet's price did not move on this side, so there is no move to follow; skipped`);
+      return true;
+    }
+    const limit = followLimit(pool.sqrtX96, priceX96, side.moveE6, sellEth);
     if (limit === null) {
-      log(`${label}: pool ${dollars(pool.sqrtX96)} is already at or past the band edge on this side; skipped`);
+      log(`${label}: pool ${dollars(pool.sqrtX96)} is already at or past the ${Number(BACKSTOP_E6) / 10_000}% backstop on this side; skipped`);
       return true;
     }
 
@@ -210,7 +224,7 @@ export function startTrader(config: Config, publicClient: PublicClient, account:
 
     const scaling = `mainnet ${fmt(side.amountIn)} scaled by liquidity ${pool.liquidity} / ${side.liquidity}`;
     const offered = due.length > 0 ? `, offering strategies ${due.join(" and ")} to the autopilot` : "";
-    const plan = `${fmt(amountIn)} (${scaling}), limit ${dollars(limit)} (pool ${dollars(pool.sqrtX96)}, oracle ${dollars(sqrtFromPriceX96(priceX96))})${offered}`;
+    const plan = `${fmt(amountIn)} (${scaling}), limit ${dollars(limit)} (mainnet moved ${Number(side.moveE6) / 100} bps; pool ${dollars(pool.sqrtX96)}, oracle ${dollars(sqrtFromPriceX96(priceX96))})${offered}`;
 
     let approvedAt: bigint | undefined;
     if (!sellEth) {
@@ -232,6 +246,7 @@ export function startTrader(config: Config, publicClient: PublicClient, account:
     const receipt = await sendAlign(publicClient, walletClient, chain, request(amountIn), settled);
     countGas(receipt);
     if (receipt.status !== "success") throw new Error(`trade ${receipt.transactionHash} reverted`);
+    afterTrade?.(receipt.blockNumber);
     spend.trades += 1;
     const ev = poolSwap(receipt, s.manager, s.poolId);
     let swapped = `offered ${plan}`;

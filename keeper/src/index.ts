@@ -4,7 +4,7 @@
 //
 // Flags: --no-keeper  index, snapshot and serve only, no key needed
 //        --dry-run    run the keeper's checks but send nothing; needs KEEPER_ADDRESS, no key or password
-//        --align      also trade the pool back to the oracle price when it drifts outside the vault's band (see
+//        --align      also trade the pool back to the band's edge when it drifts outside the vault's band (see
 //                     aligner.ts); needs ALIGN_MAX_ETH and ALIGN_MAX_USDC, and cannot run with --no-keeper
 //        --trade      also replay real mainnet swaps into the pool at real speed (see trader.ts), from the trader's
 //                     own account; needs TRADE_MAX_ETH and TRADE_MAX_USDC, and TRADER_ADDRESS with --dry-run
@@ -62,9 +62,11 @@ const snapshots = new Snapshots(config, client);
 serve(config, indexer, snapshots);
 indexer.start();
 snapshots.start();
+// With --align and --trade together, the trader asks the aligner for a check as soon as each trade lands.
+let alignNow: ((block: bigint) => void) | undefined;
 if (account) {
-  if (alignSettings) startAligner(config, client, account, dryRun, alignSettings);
+  if (alignSettings) alignNow = startAligner(config, client, account, dryRun, alignSettings).alignNow;
   startKeeper(config, client, account, dryRun);
 }
 else log("keeper off (--no-keeper): indexing, snapshotting and serving only");
-if (trader && tradeSettings) startTrader(config, client, trader, dryRun, tradeSettings);
+if (trader && tradeSettings) startTrader(config, client, trader, dryRun, tradeSettings, alignNow);

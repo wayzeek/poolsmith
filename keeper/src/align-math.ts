@@ -46,9 +46,24 @@ export function insideBand(sqrtPriceX96: bigint, oraclePriceX96: bigint, fees: {
 }
 
 /**
- * The swap that brings the pool back to the oracle price: sell ETH (zeroForOne) when the pool is above it, USDC when
- * below, with the oracle's sqrt price as the limit so the swap stops there and never overshoots. Null when the pool
- * is already inside the band, or the oracle has no usable price.
+ * The sqrt prices of the band's two edges, each rounded to stay inside the band at the vault's own rounding (so
+ * `insideBand` holds at both). The upper edge is the rounded-down root of Q / (1 - fSell), whose price can only be at or
+ * under the edge. The lower edge is one above the rounded-down root of (1 - fBuy) Q, since that root's own price can
+ * fall a unit below the edge, outside the band. Null when a fee is a hundred percent or more.
+ */
+export function bandEdges(oraclePriceX96: bigint, fees: { sell: bigint; buy: bigint }): { lower: bigint; upper: bigint } | null {
+  if (fees.sell >= ONE_E6 || fees.buy >= ONE_E6) return null;
+  return {
+    lower: sqrtFromPriceX96((oraclePriceX96 * (ONE_E6 - fees.buy)) / ONE_E6) + 1n,
+    upper: sqrtFromPriceX96((oraclePriceX96 * ONE_E6) / (ONE_E6 - fees.sell)),
+  };
+}
+
+/**
+ * The swap that brings the pool back into the band, as the backtest's arbitrageur does: sell ETH (zeroForOne) down to
+ * the upper edge when the pool is above the band, USDC up to the lower edge when below, with that edge as the limit
+ * so the swap stops there and never overshoots. Null when the pool is already inside the band (a pool exactly at an
+ * edge is inside, so the swap would be a no-op), or the oracle has no usable price.
  */
 export function alignPlan(
   poolSqrtX96: bigint,
@@ -56,13 +71,17 @@ export function alignPlan(
   fees: { sell: bigint; buy: bigint },
 ): { zeroForOne: boolean; limitSqrtX96: bigint } | null {
   if (oraclePriceX96 === 0n || insideBand(poolSqrtX96, oraclePriceX96, fees)) return null;
-  const limitSqrtX96 = sqrtFromPriceX96(oraclePriceX96);
-  return { zeroForOne: poolSqrtX96 > limitSqrtX96, limitSqrtX96 };
+  const edges = bandEdges(oraclePriceX96, fees);
+  if (!edges) return null;
+  if (poolSqrtX96 > edges.upper) return { zeroForOne: true, limitSqrtX96: edges.upper };
+  if (poolSqrtX96 < edges.lower) return { zeroForOne: false, limitSqrtX96: edges.lower };
+  return null;
 }
 
 /**
  * The same swap for a plain pool such as the outside pool the zapper trades through: its only cost is its own fee,
- * charged on both sides, so it is left alone while it sits within that fee of the oracle and aligned past it.
+ * charged on both sides, so it is left alone while it sits within that fee of the oracle and aligned back to that
+ * fee's edge past it.
  * `feeE6` is the pool's fee in millionths (450 for 0.045%).
  */
 export function outsidePlan(poolSqrtX96: bigint, oraclePriceX96: bigint, feeE6: bigint) {
