@@ -189,11 +189,30 @@ abstract contract IntegrationBase is Test {
 
     /// @notice Arbitrage the pool to the oracle price (a stand-in for outside arbitrageurs)
     function _arbToOracle() internal {
+        _arbPartWay(10_000);
+    }
+
+    /// @notice Arbitrage the pool a fraction of the way (in square-root price) towards the oracle price
+    /// @param _bps Fraction of the distance in basis points; 10,000 reaches the oracle price
+    function _arbPartWay(uint256 _bps) internal {
         (uint256 _priceX96,) = vault.oraclePrice();
         uint160 _target = _sqrtFromPrice(_priceX96);
         (uint160 _current,,,) = IPoolManager(address(manager)).getSlot0(poolId);
-        if (_target < _current) _swap(true, 1_000_000 ether, _target);
-        else if (_target > _current) _swap(false, 1e18, _target);
+        uint160 _limit = _target > _current
+            ? uint160(_current + (uint256(_target) - _current) * _bps / 10_000)
+            : uint160(_current - (uint256(_current) - _target) * _bps / 10_000);
+        if (_limit == _current) return;
+        if (_target < _current) _swap(true, 1_000_000 ether, _limit);
+        else _swap(false, 1e18, _limit);
+    }
+
+    /// @notice Deposit amounts for a size in hundredths of an ETH, with the other token at 3000 USDC per ETH and
+    ///         doubled, so that `_usdcLimited` picks which token limits the deposit
+    function _depositSize(uint256 _hundredths, bool _usdcLimited) internal pure returns (uint256 _eth, uint256 _usdc) {
+        _eth = 1 ether * _hundredths / 100;
+        _usdc = 3000e6 * _hundredths / 100;
+        if (_usdcLimited) _eth = _eth * 2;
+        else _usdc = _usdc * 2;
     }
 
     /// @notice Moves the oracle to a new ETH price, updated now

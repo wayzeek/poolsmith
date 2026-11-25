@@ -121,4 +121,102 @@ contract RoyaltyLibTest is Test {
         assertLe(_s0, _h0);
         assertLe(_s1, _h1);
     }
+
+    /// @notice A full exit that ends at or below holding pays nothing, and any royalty is the rate of the gain, split
+    ///         exactly between tokens paid and value carried forward
+    function testFuzz_singleExitRoyaltyIsRateOfGainAndConserved(
+        uint96 _b0,
+        uint96 _b1,
+        uint96 _g0,
+        uint96 _g1,
+        uint256 _priceX96
+    ) public {
+        // 2^-40 to 2^14 token1 raw units per token0 raw unit: ETH/USDC (6 against 18 decimals) is about 2^-32 at $233
+        // and 2^-40 is under $1, so every realistic ETH price sits inside; the top end covers other pairs.
+        _priceX96 = bound(_priceX96, 1 << 56, 1 << 110);
+        h.depositBasis(1e18, _b0, _b1);
+        (uint256 _r0, uint256 _r1, int256 _result) = h.settle(1e18, _g0, _g1, _priceX96, RATE);
+        uint256 _paid = _value(_r0, _r1, _priceX96);
+        IPoolsmithVault.Account memory _a = h.get();
+        // The gain worked out here from the inputs, not taken from the library: a full exit consumes the whole
+        // basis, held is valued rounding up and the payout rounding down.
+        int256 _gain = int256(_value(_g0, _g1, _priceX96)) - int256((uint256(_b0) * _priceX96 + PAR - 1) / PAR + _b1);
+        assertEq(_result, _gain, "result is payout minus holding");
+        if (_gain <= 0) {
+            assertEq(_r0 + _r1, 0, "no gain, no royalty");
+            assertEq(_a.carry, 0, "no gain, nothing carried");
+        } else {
+            uint256 _due = uint256(_gain) * RATE / 1e6;
+            // Royalty tokens round down, so what is paid never exceeds the due amount (no unit of slack is needed).
+            assertLe(_paid, _due, "never above rate x gain");
+            assertLe(_r0, _g0);
+            assertLe(_r1, _g1);
+            uint256 _actual = _value(_g0, _g1, _priceX96);
+            // Conservation: when the payout covers the due amount, paid plus carried is exactly the due amount.
+            if (_due <= _actual) assertEq(_paid + _a.carry, _due, "paid + carry = due");
+        }
+        assertEq(_a.basis0, 0, "final exit consumes the basis");
+        assertEq(_a.basis1, 0, "final exit consumes the basis");
+    }
+
+    /// @notice Two exits that each end at or above holding never owe more, in total, than one exit of the whole
+    /// @dev Not true in general, by design: a gain charged on the first exit stands when a later exit loses (the
+    ///      high-water ratchet), so the split can pay where the whole pays nothing. It does hold when neither exit
+    ///      loses
+    function testFuzz_splitExitNeverOwesMoreThanWholeWhenNoLegLoses(
+        uint96 _b0,
+        uint96 _b1,
+        uint96 _ga0,
+        uint96 _ga1,
+        uint96 _gb0,
+        uint96 _gb1,
+        uint8 _splitPct,
+        uint256 _priceX96
+    ) public {
+        _priceX96 = bound(_priceX96, 1 << 56, 1 << 110);
+        uint256 _shares = 1e18;
+        // Between 1% and 99% of the shares leave first, so both exits are partial.
+        uint256 _first = _shares * bound(_splitPct, 1, 99) / 100;
+        RoyaltyHarness _whole = new RoyaltyHarness();
+        _whole.depositBasis(_shares, _b0, _b1);
+        h.depositBasis(_shares, _b0, _b1);
+
+        (uint256 _r0, uint256 _r1, int256 _res1) = h.settle(_first, _ga0, _ga1, _priceX96, RATE);
+        (uint256 _s0, uint256 _s1, int256 _res2) = h.settle(_shares - _first, _gb0, _gb1, _priceX96, RATE);
+        vm.assume(_res1 >= 0 && _res2 >= 0);
+
+        // The whole exit pays out the same two gross amounts at once (token amounts add exactly).
+        (uint256 _w0, uint256 _w1,) =
+            _whole.settle(_shares, uint256(_ga0) + _gb0, uint256(_ga1) + _gb1, _priceX96, RATE);
+
+        // Each exit's paid value is floored on its own, as the library does when it books the carry.
+        uint256 _splitOwed = _value(_r0, _r1, _priceX96) + _value(_s0, _s1, _priceX96) + h.get().carry;
+        uint256 _wholeOwed = _value(_w0, _w1, _priceX96) + _whole.get().carry;
+        assertLe(_splitOwed, _wholeOwed, "split <= whole");
+    }
+
+    /// @notice However the exits are split, and at any price including none, the last one consumes the whole basis
+    function testFuzz_finalExitConsumesBasis(
+        uint96 _b0,
+        uint96 _b1,
+        uint96 _g0,
+        uint96 _g1,
+        uint8 _splitPct,
+        uint256 _priceX96
+    ) public {
+        // Price 0 (no usable oracle) is part of the range on purpose; any other price is a realistic one.
+        if (_priceX96 % 8 != 0) _priceX96 = bound(_priceX96, 1 << 56, 1 << 110);
+        else _priceX96 = 0;
+        uint256 _first = 1e18 * bound(_splitPct, 1, 99) / 100;
+        h.depositBasis(1e18, _b0, _b1);
+        h.settle(_first, _g0, _g1, _priceX96, RATE);
+        h.settle(1e18 - _first, _g0, _g1, _priceX96, RATE);
+        assertEq(h.get().basis0, 0);
+        assertEq(h.get().basis1, 0);
+    }
+
+    /// @notice Value of token amounts at a price, rounded down like the library's payout side
+    function _value(uint256 _a0, uint256 _a1, uint256 _priceX96) internal pure returns (uint256) {
+        return _a0 * _priceX96 / PAR + _a1;
+    }
 }
