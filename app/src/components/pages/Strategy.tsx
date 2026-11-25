@@ -12,17 +12,17 @@ import { BadgeList } from "../Badges";
 import { ReplayWeeks } from "../ReplayWeeks";
 import { Moves } from "../Moves";
 import { strategyBadges } from "@/lib/badges";
-import { BacktestNote, AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
-import { replayWeekLabel } from "../Shell";
+import { AddressLink, Fold, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { CUT_RULE, usd } from "@/lib/copy";
 import { cooldownText, fmtDay } from "@/lib/format";
-import { straightSeries } from "@/lib/dots";
 import { EXPLAIN } from "@/lib/explain";
 import { agoText, bandPct, kindOf, styleLine, triggerPct, whyBand } from "@/lib/meta";
-import { fallingWeekText, fallingWeeks } from "@/lib/market";
-import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
+import { fallingWeeks } from "@/lib/market";
+import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, usePositions, useRecord, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
-import { exampleSeries, shownChange, shownResult } from "@/lib/results";
+import type { StrategyRecord } from "@/lib/world";
+import { comparedText, ledgerSentence, liveForText, shownLedger, signedUsd } from "@/lib/live-words";
+import { rankedFrom } from "@/lib/stats";
 import { bandLabel, bandPrices } from "@/lib/range";
 import { fmtPct } from "@/lib/format";
 
@@ -85,35 +85,17 @@ function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWor
   const price = ethUsd ?? 0;
   const w = bandPct(c);
   const t = triggerPct(c);
-  const week = replayAll.data ? replayWeekLabel(replayAll.data.data.times) : "";
-  const shown = shownResult(view, replay);
-  const change = shownChange(view, replay);
+  const record = useRecord(view.id);
   const falling = replay && replayAll.data?.data.summary ? fallingWeeks(replayAll.data.data.summary, replay.name) : [];
   const retired = view.status === "retired";
   const lw = 628;
   const feedAge = feed.data ? Math.floor(Date.now() / 1000) - feed.data : null;
 
-  let chart: React.ReactNode;
-  if (pos) {
-    const ser = straightSeries({ putIn: pos.putIn, hold: pos.hold, have: pos.have }, 120);
-    chart = (
-      <figure className="fig" style={{ margin: 0 }}>
-        <DotChart strat={ser.strat} hold={ser.hold} putIn={pos.putIn} name="You" width={lw} />
-      </figure>
-    );
-  } else if (replay) {
-    const ex = exampleSeries(replay);
-    chart = (
-      <figure className="fig" style={{ margin: 0 }}>
-        <DotChart {...ex} name="Strategy" width={lw} span={[fmtDay(replay.times[0]), fmtDay(replay.times[replay.times.length - 1])]} />
-        <p className="note">A $1,000 example.</p>
-      </figure>
-    );
-  } else {
-    chart = <p className="muted">No record yet.</p>;
-  }
+  // The world clock can sit a little behind a fresh deposit's block time, so the age never goes below zero.
+  const age = Math.max(0, now - view.launchedAt);
+  const compared = comparedText(rankedFrom(view, now));
+  const ageLine = `${liveForText(Number.isFinite(age) ? age : 0)}${compared ? `. ${compared}` : ""}`;
 
-  const isReplay = shown?.source === "replay";
   const band = bandPrices(price, c.halfWidth);
 
   return (
@@ -147,21 +129,13 @@ function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWor
             </header>
             <p className="styleline">{styleLine(c)}</p>
             {retired ? <p className="callout" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
-            <div className="strip strip6">
-              <Stat label="Return"><Signed value={change?.pct ?? null} /></Stat>
-              <Stat label={<Tip focusable text={HOLDING}><span className="rulename">vs just holding</span></Tip>}><Signed value={shown?.pct ?? null} /></Stat>
+            <p className="muted" style={{ marginBottom: "var(--s3)" }}>{ageLine}</p>
+            <LiveLedger record={record} depositors={view.depositors} now={now} />
+            <div className="strip" style={{ marginTop: "var(--s3)" }}>
               <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
-              <Stat label="7-day fees"><M>{usd(view.fees7d)}</M></Stat>
               <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
               <Stat label="Cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
             </div>
-            {isReplay ? <BacktestNote weeks={replay?.weeks.length ?? 0} span={week} single /> : null}
-            {shown && shown.pct < 0 ? <p className="note">{`Behind holding${isReplay ? " in the backtest" : ""}. Anyone behind holding pays the creator nothing.`}</p> : null}
-            <div style={{ marginTop: "var(--s4)" }}>{chart}</div>
-            {replay ? <ReplayWeeks replay={replay} /> : null}
-            {falling.map((f) => (
-              <p key={f.start} className="note">{`Week of ${fmtDay(f.start)}: ${fallingWeekText(f)}`}</p>
-            ))}
             {pos ? (
               <section className="sec">
                 <h2>Your position</h2>
@@ -174,6 +148,19 @@ function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWor
                 </div>
               </section>
             ) : null}
+            <section className="sec">
+              <h2>Tried on real past prices</h2>
+              {replay && replay.weeks.length > 0 ? (
+                <>
+                  <p className="muted" style={{ margin: "4px 0 var(--s3)" }}>
+                    {`These exact rules, run through every real ETH/USDC trade on Uniswap mainnet from ${fmtDay(replay.times[0])} to ${fmtDay(replay.times[replay.times.length - 1])}. A test, not a record.`}
+                  </p>
+                  <ReplayWeeks replay={replay} falling={falling} />
+                </>
+              ) : (
+                <p className="muted" style={{ marginTop: "var(--s2)" }}>No test on past prices exists for these exact rules.</p>
+              )}
+            </section>
             <section className="sec">
               <h2>Rules</h2>
               {replayAll.data ? <BandPicture prices={replayAll.data.data.oracle.map((v) => v / 1e8)} today={price} halfWidth={c.halfWidth} width={lw} /> : <BandDiagram w={w} t={t} price={price} width={lw} halfWidth={c.halfWidth} />}
@@ -219,6 +206,43 @@ function Detail({ view, now, tab }: { view: NonNullable<ReturnType<typeof useWor
         </div>
       </div>
     </main>
+  );
+}
+
+/**
+ * The live record per $1,000 put in at launch: the four figures, the strategy against holding since launch, and where
+ * the difference came from. Before the record exists, one line says why.
+ */
+function LiveLedger({ record, depositors, now }: { record: StrategyRecord | undefined; depositors: number; now: number }) {
+  let body: ReactNode;
+  if (!record?.launch) body = <p className="muted">No one has deposited yet.</p>;
+  // The vault keeps a sliver of locked shares for good, so the supply never reaches zero: count the holders instead.
+  else if (depositors === 0) body = <p className="muted">Everyone has withdrawn.</p>;
+  else if (!record.ledger || !record.series) body = <p className="muted">Prices are not available right now, so figures cannot be shown.</p>;
+  else {
+    const { series, launch } = record;
+    const l = shownLedger(record.ledger);
+    body = (
+      <>
+        <div className="strip ledgerstrip" style={{ marginTop: "var(--s3)" }}>
+          <Stat label="It would be worth"><M>{usd(l.worth)}</M></Stat>
+          <Stat label={<Tip focusable text={HOLDING}><span className="rulename">Just holding</span></Tip>}><M>{usd(l.hold)}</M></Stat>
+          <Stat label="Difference"><span className={`n ${l.diff < 0 ? "down" : l.diff > 0 ? "up" : ""}`}>{signedUsd(l.diff)}</span></Stat>
+          <Stat label="Fees earned"><M>{usd(l.fees)}</M></Stat>
+        </div>
+        <figure className="fig" style={{ margin: "var(--s3) 0 0" }}>
+          <DotChart strat={series.strat} hold={series.hold} putIn={series.putIn} name="Strategy" width={628} span={[fmtDay(launch.time), fmtDay(now)]} />
+        </figure>
+        <p className="note">{ledgerSentence(l)}</p>
+        {l.diff < 0 ? <p className="note">Behind holding. Anyone behind holding pays the creator nothing.</p> : null}
+      </>
+    );
+  }
+  return (
+    <section>
+      <h2>If you had put in $1,000 at launch</h2>
+      {body}
+    </section>
   );
 }
 

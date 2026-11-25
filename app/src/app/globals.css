@@ -591,6 +591,8 @@ table.dense th.r,table.dense td.r{padding-left:var(--s2)}
   /* wide tables scroll inside themselves instead of widening the page */
   main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .tip .tiptext{max-width:min(260px,calc(100vw - 32px))}
+  /* the ledger's right-hand column opens its note leftwards, so the note stays on screen */
+  .ledgerstrip .stat:nth-child(even) .tiptext{left:auto;right:0}
   .profhead{grid-template-columns:auto 1fr;gap:var(--s2)}
   .profhead .profout{grid-column:1/-1;justify-self:start;margin-top:0}
 }
