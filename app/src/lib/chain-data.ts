@@ -233,7 +233,8 @@ async function loadVaultLogs(client: PublicClient, d: Deployment): Promise<RawLo
 }
 
 async function loadIndexerLogs(url: string, client: PublicClient, d: Deployment): Promise<RawLog[]> {
-  const res = await fetch(`${url.replace(/\/$/, "")}/logs`);
+  // Five seconds, a third of the 15 s world refresh: an indexer that never answers falls back to the RPC in time.
+  const res = await fetch(`${url.replace(/\/$/, "")}/logs`, { signal: AbortSignal.timeout(5_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body: { vault: string; chainId: number; startBlock: number; scannedTo: number; logs: (Omit<RawLog, "blockNumber"> & { blockNumber: number })[] } = await res.json();
   if (body.vault.toLowerCase() !== d.vault.toLowerCase() || body.chainId !== client.chain?.id) throw new Error("it indexes another vault");
@@ -327,7 +328,8 @@ export async function loadSnapshots(d: Deployment, chainId: number): Promise<Sna
   const indexer = process.env.NEXT_PUBLIC_INDEXER_URL;
   if (!indexer) return [];
   try {
-    const res = await fetch(`${indexer.replace(/\/$/, "")}/snapshots`);
+    // Same five-second limit as /logs, so a silent indexer cannot hold up the world for its history.
+    const res = await fetch(`${indexer.replace(/\/$/, "")}/snapshots`, { signal: AbortSignal.timeout(5_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return parseSnapshotRows(await res.json(), d, chainId);
   } catch (e) {

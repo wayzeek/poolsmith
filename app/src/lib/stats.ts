@@ -38,7 +38,7 @@ export type StrategyInputs = {
   /** Band moves since forging; see countBandMoves. */
   bandMoves: number;
   /** The live record's gap to holding for $1,000 put in at launch, in percent; null without one (see liveRecord). */
-  recordPct?: number | null;
+  recordPct: number | null;
 };
 
 /** The price inputs a strategy's figures are valued at. */
