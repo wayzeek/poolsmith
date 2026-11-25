@@ -1,5 +1,6 @@
-// Copies replay results and settings into public/replay and gathers whichever deployment files exist into
-// src/generated/deployments.json, so the app builds before the Unichain Sepolia deployment file does.
+// Copies replay results and settings into public/replay, gathers whichever deployment files exist into
+// src/generated/deployments.json, so the app builds before the Unichain Sepolia deployment file does, and writes the
+// span of the mainnet swap files the testnet trader replays into src/generated/replay-span.json.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,4 +56,18 @@ for (const [chainId, name] of Object.entries(files)) {
 const gen = join(app, "src", "generated");
 mkdirSync(gen, { recursive: true });
 writeFileSync(join(gen, "deployments.json"), JSON.stringify(out, null, 2));
-console.log(`prepare-data: ${weeks.length} replay week(s), deployments for chains [${Object.keys(out).join(", ")}]`);
+
+// The footer names the mainnet weeks the trader replays. Reading their first and last block timestamps here keeps the
+// footer from loading the replay run, and null dates (no swap files) make it leave the sentence out.
+const dataDir = join(root, "data");
+const stamps = (existsSync(dataDir) ? readdirSync(dataDir) : [])
+  .filter((f) => /^univ3-usdc-weth-500-.*\.csv\.blocks\.csv$/.test(f))
+  .flatMap((f) => readFileSync(join(dataDir, f), "utf8").trim().split("\n").slice(1).map((line) => Number(line.split(",")[1])))
+  .filter(Number.isFinite);
+// The last block falls a few seconds before midnight UTC, so the end is rounded up to that midnight: the app and README
+// name weeks Monday to Monday ("26 Oct to 2 Nov"), and the files cover whole days.
+const DAY = 86_400;
+const span = stamps.length ? { start: Math.min(...stamps), end: Math.ceil(Math.max(...stamps) / DAY) * DAY } : { start: null, end: null };
+writeFileSync(join(gen, "replay-span.json"), JSON.stringify(span, null, 2));
+if (!stamps.length) console.warn("prepare-data: no mainnet swap block files in data; the footer will not name the replayed weeks");
+console.log(`prepare-data: ${weeks.length} replay week(s), deployments for chains [${Object.keys(out).join(", ")}], replayed span ${span.start} to ${span.end}`);

@@ -9,10 +9,11 @@ import { MiniSmith, Portrait } from "./art";
 import { ChainMark, WithSigns } from "./ui";
 import { chainById, defaultChainId, deployedChains, explorerOf } from "@/lib/chains";
 import { setPreferredChain } from "@/lib/preferred-chain";
-import { shortAddress, shortHash } from "@/lib/format";
+import { fmtDay, shortAddress, shortHash } from "@/lib/format";
 import { useDeployment, useMarket } from "@/lib/hooks";
 import { FRESH_AGE } from "@/lib/oracle";
 import { useTx } from "@/lib/tx-provider";
+import replaySpan from "@/generated/replay-span.json";
 
 const ANVIL = [
   "......################",
@@ -209,12 +210,23 @@ export function StaleBanner() {
   );
 }
 
+/** First and last block timestamps of the mainnet swap files the testnet trader replays, written by prepare-data. */
+const REPLAYED = replaySpan as { start: number | null; end: number | null };
+/** Unichain Sepolia, the only chain where the trader replays mainnet swaps into the pool. */
+const REPLAYED_CHAIN = 1301;
+
 /**
  * The site footer: what Poolsmith is, the main links, and the live contracts with explorer links, so anyone can check
- * the code that holds the money. Replay caveats live with the replay results on How it works.
+ * the code that holds the money. On the testnet it also says where the pool's trades come from, since they are
+ * replayed rather than organic. Backtest caveats live with the backtest results.
  */
 export function Footer() {
   const { deployment, chainId } = useDeployment();
+  const { start, end } = REPLAYED;
+  const replayed =
+    chainId === REPLAYED_CHAIN && start !== null && end !== null
+      ? `Trades in this testnet pool are replayed from real Uniswap mainnet weeks (${fmtDay(start)} to ${fmtDay(end)}), repeating every ${Math.round((end - start) / 86_400)} days.`
+      : null;
   const explorer = explorerOf(chainId);
   const chain = chainById(chainId)?.name;
   const contract = (label: string, a: string) => (
@@ -239,6 +251,7 @@ export function Footer() {
             <span className="wordmark">Poolsmith</span>
           </Link>
           <p>Immutable Uniswap v4 LP strategies. Creators are paid only when you beat holding.</p>
+          {replayed ? <p className="note">{replayed}</p> : null}
         </div>
         <nav aria-label="Footer">
           <h2 className="foothead">Pages</h2>

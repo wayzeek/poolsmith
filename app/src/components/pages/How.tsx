@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BadgeShelf } from "../Badges";
 import { BandPicture, DotChart } from "../DotChart";
-import { ReplayWeeks } from "../ReplayWeeks";
 import { Row, Signed } from "../ui";
 import { Hallmark, HowSceneCanvas } from "../art";
 import { RankRows } from "../RankRows";
@@ -168,11 +167,10 @@ export function How() {
 
             <section id="result">
               <h2>Did it work?</h2>
-              <p>Compare what you have with what you would have had by simply holding. {rp ? `Here is $1,000 put into Active ETH on ${fmtDay(rp.times[0])}, backtested on real prices.` : ""}</p>
+              <p>Compare what you have with what you would have had by simply holding. {rp ? `Here is $1,000 put into Active ETH, backtested on real prices from ${fmtDay(rp.times[0])} to ${fmtDay(rp.times[rp.times.length - 1])}.` : ""}</p>
               {ex && rp ? (
                 <div className="visual">
                   <DotChart {...ex} name="Strategy" width={560} span={[fmtDay(rp.times[0]), fmtDay(rp.times[rp.times.length - 1])]} />
-                  <ReplayWeeks replay={rp} />
                   <p className="note">Backtest over {week} on mainnet prices and trades, scaled to Poolsmith&apos;s size. It is a model, not live results: arbitrage may be counted twice, Chainlink&apos;s price can lag by up to 0.5%, and the gas for moving a band leaves out the layer-1 fee.</p>
                 </div>
               ) : null}

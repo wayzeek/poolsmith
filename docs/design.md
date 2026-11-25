@@ -20,7 +20,7 @@ Depositors get managed LP exposure with rules they can read and nobody can chang
 
 A smith opens the forge and sets the template's sliders: range width, re-centre trigger (how far the oracle price may drift from the range centre), cooldown, maximum rebalances in any 24 hours, floor size (the share kept as full-range liquidity), keeper budget (the share of fees set aside to pay for rebalances), and royalty rate. They seed a first deposit and forge. The strategy gets a hallmark, a hash of its full configuration, which records when that exact configuration was first registered and labels later identical copies. The strategy page shows the smith's own deposit and how concentrated the strategy's funding is.
 
-A depositor reads the rules in plain English, sees the strategy's net result against holding since launch, and deposits ETH and USDC, or just one of them. They can withdraw in any block after the one they deposited in. On each withdrawal, if they are ahead of simply holding what they deposited, counting earlier withdrawals, the smith earns the royalty rate of that gain; otherwise the smith gets nothing.
+A depositor reads the rules in plain English, sees what $1,000 put in at the strategy's launch is worth now against just holding the same ETH and USDC, and deposits ETH and USDC, or just one of them. They can withdraw in any block after the one they deposited in. On each withdrawal, if they are ahead of simply holding what they deposited, counting earlier withdrawals, the smith earns the royalty rate of that gain; otherwise the smith gets nothing.
 
 A smith who wants different rules reforges: a new strategy with a new hallmark, linked to its parent (only the parent's own smith can claim that link), with an empty record. The old one keeps running. Moving is a withdrawal (royalty settled) followed by a deposit. A smith can also retire a strategy, a one-way switch that closes it to new deposits; withdrawals stay open forever.
 
@@ -74,7 +74,9 @@ The rate is any value from 0 to 100% that the smith sets at forge; it can never 
 
 **Hallmarks.** `hallmark = keccak256(full configuration including royalty)`. The first registration is labelled as first registered (a pending forge can be copied from the mempool, so it is not proof of authorship); later identical ones are labelled as copies. Copying is treated as competition: a copy starts with an empty record.
 
-**Records.** Every deposit, withdrawal, rebalance and fee change emits an event, and the strategy page computes net result versus holding from them. Records are disclosures, not endorsements: a smith who supplies most of a strategy's liquidity can wash-trade fees back to themselves cheaply, so the page shows funding concentration and v1 has no public ranking.
+**Records.** Every deposit, withdrawal, rebalance and fee change emits an event, and the app measures each strategy's record from them, per share from its first deposit, its launch. "$1,000 at launch" is a $1,000 deposit at that first share price: it is worth that many shares at today's value per share, against the ETH and USDC one share held at launch, valued at today's oracle price, and it has earned the fees accrued per share since. Later deposits and withdrawals do not move the record, and a depositor's swap costs before their shares were minted are not part of it.
+
+**Ranking.** A strategy is ranked once it has been live a week and its band has moved at least once. A week spans one full cycle of weekday and weekend trading. The band move guards against luck. In a week when ETH barely moves, a band earns fees without ever being tested, and that week alone says little about the rules. A move by a keeper or by a swap's autopilot counts; the seeding at forging does not. The same rule decides strategy ranks, smith ranks and the "Ranked" badge. Records are disclosures, not endorsements: a smith who supplies most of a strategy's liquidity can wash-trade fees back to themselves cheaply, so the page shows funding concentration.
 
 ### PoolsmithZapper
 
@@ -109,6 +111,7 @@ The run replays three consecutive real weeks with these settings fixed. It is a 
 - **MEV around pokes** is bounded by the guard and the fee engine, not removed.
 - **Self-funded records** can look better than they are; disclosed, not solved.
 - **Smiths are paid only at withdrawal**, so long-term holders pay late.
+- **No organic flow on testnet.** Nobody else trades the Unichain Sepolia pool, so the keeper's trader replays the mainnet swaps of 26 October to 16 November into it at their real spacing, scaled to Poolsmith's liquidity as the backtest scales them, and loops every 21 days. It replays size and direction only, inside the oracle band, while the aligner keeps the pool and the outside pool at the Chainlink price, so the testnet record measures the rules on real order flow at today's price. The app's footer on testnet says that its trades are replayed from real Uniswap mainnet weeks.
 - **Outside liquidity on testnet.** The zapper's outside leg needs outside ETH/USDC liquidity; on Unichain Sepolia that may be thin, so the demo deploys a plain ETH/USDC pool as the outside liquidity.
 - **Regulation.** A share of other people's gains resembles a curator or adviser fee.
 
@@ -120,7 +123,7 @@ Order: days 1 to 3, an integration test against the real PoolManager proving a r
 
 Demo: three smiths forge "Active ETH", "Balanced ETH" and "Steady ETH"; Bob deposits in all three; neither smith has any function that changes their strategy; the replayed run (a sideways week, then two falling weeks) runs with pokes; Bob withdraws and the screen shows each result, what holding would have given, and each royalty (zero for the ones that trailed); a copy shows its hallmark label.
 
-Roadmap: patient single-token deposits, where the leftover token waits as a limit range that other swaps fill and joins the strategy at the next poke (this needs oracle-priced shares, which v1 avoids), third-party rule modules, smith profiles, rankings and badges, a social layer and following smiths, guilds (curators allocating across strategies), transferable shares, multi-pool strategies, a stablecoin version on StablePair's fee logic, and an optional protocol cut of royalties.
+Roadmap: patient single-token deposits, where the leftover token waits as a limit range that other swaps fill and joins the strategy at the next poke (this needs oracle-priced shares, which v1 avoids), third-party rule modules, a social layer and following smiths, guilds (curators allocating across strategies), transferable shares, multi-pool strategies, a stablecoin version on StablePair's fee logic, and an optional protocol cut of royalties.
 
 ## Credits and prior art
 
