@@ -19,10 +19,14 @@ export type Config = {
   aligner?: Address;
   /** The PoolsmithZapper, whose outside pool the aligner also keeps at the oracle price; from the deployment file. */
   zapper?: Address;
+  /** The v4 PoolManager, whose Swap events on Poolsmith's pool feed the activity list; POOL_MANAGER, else the deployment file's. */
+  poolManager?: Address;
   startBlock: bigint;
   port: number;
   pollMs: number;
   dataFile: string;
+  /** Where the pool's indexed swaps are kept, next to the vault's logs. */
+  swapsFile: string;
 };
 
 const files: Record<number, string> = { [anvil.id]: "local.json", [unichainSepolia.id]: "unichain-sepolia.json" };
@@ -47,14 +51,16 @@ export async function loadConfig(): Promise<Config> {
     vault,
     aligner: alignerAddress(process.env.ALIGNER ?? deployment?.poolAligner),
     zapper: deployment?.zapper,
+    poolManager: (process.env.POOL_MANAGER ?? deployment?.poolManager) as Address | undefined,
     startBlock: BigInt(start),
     port: Number(process.env.PORT ?? 8787),
     pollMs: Number(process.env.POLL_MS ?? 4000),
     dataFile: join(root, "keeper", "data", `index-${chainId}-${vault.toLowerCase()}.json`),
+    swapsFile: join(root, "keeper", "data", `swaps-${chainId}-${vault.toLowerCase()}.json`),
   };
 }
 
-function readDeployment(chainId: number): { vault?: Address; poolAligner?: Address; zapper?: Address; deployBlock?: number } | undefined {
+function readDeployment(chainId: number): { vault?: Address; poolAligner?: Address; zapper?: Address; poolManager?: Address; deployBlock?: number } | undefined {
   const p = join(root, "deployments", files[chainId]);
   return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : undefined;
 }

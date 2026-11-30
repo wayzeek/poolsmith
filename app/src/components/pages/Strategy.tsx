@@ -20,9 +20,11 @@ import { cooldownText, fmtDay } from "@/lib/format";
 import { EXPLAIN } from "@/lib/explain";
 import { agoText, bandPct, kindOf, styleLine, triggerPct } from "@/lib/meta";
 import { fallingWeeks } from "@/lib/market";
-import { useDeployment, useEthUsd, useRegistry, useFeedUpdatedAt, useMoves, usePositions, useRecord, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
+import { useDeployment, useEthUsd, useMarket, useRegistry, useFeedUpdatedAt, useMoves, usePositions, useRecord, useReplay, useReplayFor, useWorld } from "@/lib/hooks";
+import { PoolActivity, PoolStatsRow } from "../PoolActivity";
+import { PoolDepth } from "../PoolDepth";
 import { toMove } from "@/lib/moves";
-import { ethUsd } from "@/lib/position";
+import { ethUsd as usdPerWei } from "@/lib/position";
 import type { RebalanceLog } from "@/lib/chain-data";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import type { StrategyRecord } from "@/lib/world";
@@ -66,10 +68,13 @@ function Inner() {
       <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>
     );
   if (!view) return <NotFound />;
-  return <Detail view={view} now={world.data.now} tab={search.get("tab") === "withdraw" ? "withdraw" : "deposit"} rebalances={world.data.rebalances} worldPrices={world.data.prices} />;
+  // ?tab=activity opens the pool's activity; ?panel=withdraw opens the withdraw side (?tab=withdraw is the older link).
+  const page = search.get("tab") === "activity" ? "activity" : "overview";
+  const panel = search.get("panel") === "withdraw" || search.get("tab") === "withdraw" ? "withdraw" : "deposit";
+  return <Detail view={view} now={world.data.now} tab={panel} page={page} rebalances={world.data.rebalances} worldPrices={world.data.prices} />;
 }
 
-function Detail({ view, now, tab, rebalances, worldPrices }: { view: NonNullable<ReturnType<typeof useWorld>["data"]>["views"][number]; now: number; tab: "deposit" | "withdraw"; rebalances: RebalanceLog[]; worldPrices: { time: number; price: number }[] }) {
+function Detail({ view, now, tab, page, rebalances, worldPrices }: { view: NonNullable<ReturnType<typeof useWorld>["data"]>["views"][number]; now: number; tab: "deposit" | "withdraw"; page: "overview" | "activity"; rebalances: RebalanceLog[]; worldPrices: { time: number; price: number }[] }) {
   const s = view.strategy;
   const c = s.config;
   const { address } = useWallet();
@@ -102,6 +107,10 @@ function Detail({ view, now, tab, rebalances, worldPrices }: { view: NonNullable
   // The world clock can sit a little behind a fresh deposit's block time, so the age never goes below zero.
   const age = Math.max(0, now - view.launchedAt);
   const allViews = useWorld().data?.views ?? [view];
+  const marketData = useMarket().data;
+  // The pool's own price, or null when the pool could not be read (the market then falls back to Chainlink's, which
+  // must not be shown as the pool's).
+  const poolUsd = marketData && marketData.hasOracle && marketData.poolGap !== null ? usdPerWei(marketData.sqrtPool * marketData.sqrtPool) : null;
   const rank = rankStrategies(allViews, now).find((r) => r.view.id === view.id)?.rank ?? null;
   const from = rankedFrom(view, now);
   const rankedValue = rank !== null ? `#${rank}` : from ? ("date" in from ? `From ${fmtDay(from.date)}` : "After its first move") : "Not yet";
@@ -141,78 +150,101 @@ function Detail({ view, now, tab, rebalances, worldPrices }: { view: NonNullable
                 <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />
               </Tip>
             </header>
-            <p className="styleline early">{styleLine(c)}</p>
-            {retired ? <p className="callout early" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
-            <div className="strip bare facts early">
-              <Stat label="Live for"><M>{daysText(Number.isFinite(age) ? age : 0)}</M></Stat>
-              <Stat label={<Tip focusable text="Strategies are ranked against each other once they have been live a week and their band has moved at least once."><span className="rulename">Ranked</span></Tip>}><M>{rankedValue}</M></Stat>
-              <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
-              <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
-              <Stat label="Creator's cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
-            </div>
-            <LiveLedger record={record} depositors={view.depositors} now={now} width={lw} />
-            {pos ? (
+            <nav className="tabs pagetabs early" aria-label="Strategy">
+              <Link href={`/strategies/${view.id}`} aria-current={page === "overview" ? "page" : undefined} scroll={false}>Overview</Link>
+              <Link href={`/strategies/${view.id}?tab=activity`} aria-current={page === "activity" ? "page" : undefined} scroll={false}>Pool activity</Link>
+            </nav>
+            {page === "activity" ? (
+              <>
+                <div className="early"><PoolStatsRow pool={poolUsd} oracle={price} tvl={allViews.reduce((n, x) => n + x.tvl, 0)} /></div>
+                <PoolActivity strategyId={view.id} />
+              </>
+            ) : (
+              <>
+              <p className="styleline early">{styleLine(c)}</p>
+              {retired ? <p className="callout early" style={{ marginBottom: "var(--s3)" }}>Closed to new deposits. Withdrawals still work.</p> : null}
+              <div className="strip bare facts early">
+                <Stat label="Live for"><M>{daysText(Number.isFinite(age) ? age : 0)}</M></Stat>
+                <Stat label={<Tip focusable text="Strategies are ranked against each other once they have been live a week and their band has moved at least once."><span className="rulename">Ranked</span></Tip>}><M>{rankedValue}</M></Stat>
+                <Stat label="Deposited"><M>{usd(view.tvl)}</M></Stat>
+                <Stat label="Depositors"><M>{String(view.depositors)}</M></Stat>
+                <Stat label="Creator's cut"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M></Stat>
+              </div>
+              <LiveLedger record={record} depositors={view.depositors} now={now} width={lw} />
+              {pos ? (
+                <section className="sec">
+                  <h2>Your position</h2>
+                  <div className="strip" style={{ marginTop: "var(--s3)" }}>
+                    <Stat label="Put in">{pos.putInKnown ? <M>{usd(pos.putIn)}</M> : <span className="muted">Not known</span>}</Stat>
+                    <Stat label="Worth now"><M>{usd(pos.have)}</M></Stat>
+                    <Stat label="Your money"><Signed value={pos.changePct} /></Stat>
+                    <Stat label="vs just holding"><Signed value={pos.resultPct} /></Stat>
+                    <Stat label="Cut now"><M>{usd(pos.cutNow, 2)}</M></Stat>
+                  </div>
+                </section>
+              ) : null}
+              {replay && replay.weeks.length > 0 ? (
+                <section className="sec">
+                  <h2>Tried on real past prices</h2>
+                  <p className="say" style={{ marginBottom: "var(--s3)" }}>
+                    {`These exact rules, run through every real ETH/USDC trade on Uniswap mainnet from ${fmtDay(replay.times[0])} to ${fmtDay(replay.times[replay.times.length - 1])}. A test, not a record.`}
+                  </p>
+                  <ReplayWeeks replay={replay} falling={falling} />
+                </section>
+              ) : null}
               <section className="sec">
-                <h2>Your position</h2>
-                <div className="strip" style={{ marginTop: "var(--s3)" }}>
-                  <Stat label="Put in">{pos.putInKnown ? <M>{usd(pos.putIn)}</M> : <span className="muted">Not known</span>}</Stat>
-                  <Stat label="Worth now"><M>{usd(pos.have)}</M></Stat>
-                  <Stat label="Your money"><Signed value={pos.changePct} /></Stat>
-                  <Stat label="vs just holding"><Signed value={pos.resultPct} /></Stat>
-                  <Stat label="Cut now"><M>{usd(pos.cutNow, 2)}</M></Stat>
+                <h2>Rules</h2>
+                <RulesChart view={view} record={record} rebalances={rebalances} prices={worldPrices} now={now} price={price} w={w} t={t} width={lw} />
+                <div className="rows" style={{ marginTop: "var(--s2)" }}>
+                  <Row k={<RuleName text={EXPLAIN.band()}>Band now</RuleName>}><M>{`${usd(band.low)} to ${usd(band.high)}`}</M></Row>
+                  <Row k="Band width">{widthText(c.halfWidth)}</Row>
+                  <Row k={<RuleName text={EXPLAIN.trigger(t)}>Moves back when</RuleName>}>{`ETH is ${fmtPct(t)}% from the middle of the band`}</Row>
+                  <Row k={<RuleName text={EXPLAIN.wait(c.cooldown / 60)}>Wait between moves</RuleName>}>{`${cooldownText(c.cooldown)} at least`}</Row>
+                  <Row k={<RuleName text={EXPLAIN.moves(c.maxRebalancesPerDay)}>Moves per day</RuleName>}>{`${c.maxRebalancesPerDay} at most`}</Row>
+                  <Row k={<RuleName text={EXPLAIN.safety(c.floorShareE6 / 10_000)}>Safety share</RuleName>}>{`${fmtPct(c.floorShareE6 / 10_000)}% of the money, spread over every price`}</Row>
                 </div>
               </section>
-            ) : null}
-            {replay && replay.weeks.length > 0 ? (
+              <Moves id={view.id} trigger={fmtPct(t)} />
               <section className="sec">
-                <h2>Tried on real past prices</h2>
-                <p className="say" style={{ marginBottom: "var(--s3)" }}>
-                  {`These exact rules, run through every real ETH/USDC trade on Uniswap mainnet from ${fmtDay(replay.times[0])} to ${fmtDay(replay.times[replay.times.length - 1])}. A test, not a record.`}
-                </p>
-                <ReplayWeeks replay={replay} falling={falling} />
+                <h2>Costs</h2>
+                <table className="costs">
+                  <thead><tr><th>Cost</th><th className="r">How much</th><th>Paid when</th></tr></thead>
+                  <tbody>
+                    <tr><td><RuleName text={EXPLAIN.cut(c.royaltyE6 / 10_000, false)}>Creator&apos;s cut</RuleName></td><td className="r"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M> of your gain</td><td>You withdraw ahead of holding</td></tr>
+                    <tr><td><RuleName text={EXPLAIN.gas(c.keeperShareE6 / 10_000)}>Gas budget</RuleName></td><td className="r"><M>{`${fmtPct(c.keeperShareE6 / 10_000)}%`}</M> of fees</td><td>The band moves</td></tr>
+                    <tr><td>Poolsmith fee</td><td className="r">None</td><td></td></tr>
+                    <tr><td>Withdrawing</td><td className="r">Free</td><td>Any time</td></tr>
+                  </tbody>
+                </table>
+                <p className="say">{CUT_RULE}</p>
               </section>
-            ) : null}
-            <section className="sec">
-              <h2>Rules</h2>
-              <RulesChart view={view} record={record} rebalances={rebalances} prices={worldPrices} now={now} price={price} w={w} t={t} width={lw} />
-              <div className="rows" style={{ marginTop: "var(--s2)" }}>
-                <Row k={<RuleName text={EXPLAIN.band()}>Band now</RuleName>}><M>{`${usd(band.low)} to ${usd(band.high)}`}</M></Row>
-                <Row k="Band width">{widthText(c.halfWidth)}</Row>
-                <Row k={<RuleName text={EXPLAIN.trigger(t)}>Moves back when</RuleName>}>{`ETH is ${fmtPct(t)}% from the middle of the band`}</Row>
-                <Row k={<RuleName text={EXPLAIN.wait(c.cooldown / 60)}>Wait between moves</RuleName>}>{`${cooldownText(c.cooldown)} at least`}</Row>
-                <Row k={<RuleName text={EXPLAIN.moves(c.maxRebalancesPerDay)}>Moves per day</RuleName>}>{`${c.maxRebalancesPerDay} at most`}</Row>
-                <Row k={<RuleName text={EXPLAIN.safety(c.floorShareE6 / 10_000)}>Safety share</RuleName>}>{`${fmtPct(c.floorShareE6 / 10_000)}% of the money, spread over every price`}</Row>
-              </div>
-            </section>
-            <Moves id={view.id} trigger={fmtPct(t)} />
-            <section className="sec">
-              <h2>Costs</h2>
-              <table className="costs">
-                <thead><tr><th>Cost</th><th className="r">How much</th><th>Paid when</th></tr></thead>
-                <tbody>
-                  <tr><td><RuleName text={EXPLAIN.cut(c.royaltyE6 / 10_000, false)}>Creator&apos;s cut</RuleName></td><td className="r"><M>{`${fmtPct(c.royaltyE6 / 10_000)}%`}</M> of your gain</td><td>You withdraw ahead of holding</td></tr>
-                  <tr><td><RuleName text={EXPLAIN.gas(c.keeperShareE6 / 10_000)}>Gas budget</RuleName></td><td className="r"><M>{`${fmtPct(c.keeperShareE6 / 10_000)}%`}</M> of fees</td><td>The band moves</td></tr>
-                  <tr><td>Poolsmith fee</td><td className="r">None</td><td></td></tr>
-                  <tr><td>Withdrawing</td><td className="r">Free</td><td>Any time</td></tr>
-                </tbody>
-              </table>
-              <p className="say">{CUT_RULE}</p>
-            </section>
-            <section className="sec">
-              <h2>Contracts</h2>
-              <div className="rows" style={{ marginTop: "var(--s3)" }}>
-                <Row k="Hallmark"><Hallmark seed={view.hallmark} size={24} /></Row>
-                {deployment ? <Row k="Vault"><AddressLink address={deployment.vault} chainId={chainId} /></Row> : null}
-                {deployment ? <Row k="Hook"><AddressLink address={deployment.hook} chainId={chainId} /></Row> : null}
-                <Row k="Creator"><SmithLink address={view.smith} /></Row>
-                <Row k="Price feed">{`${chainId === 31337 ? "Local mock" : "Chainlink ETH/USD"}${feedAge !== null ? `, updated ${agoText(feedAge)} ago` : ""}. It updates about hourly, or when ETH moves 0.5%.`}</Row>
-                <Row k="Created">{`${fmtDay(Number(s.forgedAt))} ${new Date(Number(s.forgedAt) * 1000).getUTCFullYear()}`}</Row>
-              </div>
-            </section>
+              <section className="sec">
+                <h2>Contracts</h2>
+                <div className="rows" style={{ marginTop: "var(--s3)" }}>
+                  <Row k="Hallmark"><Hallmark seed={view.hallmark} size={24} /></Row>
+                  {deployment ? <Row k="Vault"><AddressLink address={deployment.vault} chainId={chainId} /></Row> : null}
+                  {deployment ? <Row k="Hook"><AddressLink address={deployment.hook} chainId={chainId} /></Row> : null}
+                  <Row k="Creator"><SmithLink address={view.smith} /></Row>
+                  <Row k="Price feed">{`${chainId === 31337 ? "Local mock" : "Chainlink ETH/USD"}${feedAge !== null ? `, updated ${agoText(feedAge)} ago` : ""}. It updates about hourly, or when ETH moves 0.5%.`}</Row>
+                  <Row k="Created">{`${fmtDay(Number(s.forgedAt))} ${new Date(Number(s.forgedAt) * 1000).getUTCFullYear()}`}</Row>
+                </div>
+              </section>
+              </>
+            )}
           </div>
-          <aside className="aside" id="panel" aria-label="Deposit or withdraw">
-            <ActionPanel key={`${view.id}-${tab}`} view={view} initialTab={tab} />
-          </aside>
+          {page === "activity" ? (
+            <aside className="aside poolaside" aria-label="The pool by price">
+              <PoolDepth view={view} views={allViews} pool={poolUsd} oracle={price} width={colsW && colsW < 900 ? lw : 380} />
+              <p className="say">{`${title}'s money is the blue at the top of each column.`}</p>
+              <div className="hide-m" id="panel" style={{ marginTop: "var(--s4)" }}>
+                <ActionPanel key={`${view.id}-${tab}`} view={view} initialTab={tab} />
+              </div>
+            </aside>
+          ) : (
+            <aside className="aside" id="panel" aria-label="Deposit or withdraw">
+              <ActionPanel key={`${view.id}-${tab}`} view={view} initialTab={tab} />
+            </aside>
+          )}
         </div>
         <PhoneBar id={view.id} held={!!pos} />
       </div>
@@ -231,7 +263,8 @@ function Detail({ view, now, tab, rebalances, worldPrices }: { view: NonNullable
 function PhoneBar({ id, held }: { id: number; held: boolean }) {
   const router = useRouter();
   const go = (tab: "deposit" | "withdraw") => {
-    router.replace(`/strategies/${id}${tab === "withdraw" ? "?tab=withdraw" : ""}`, { scroll: false });
+    // The panel lives on the overview, so this also leaves the activity tab.
+    router.replace(`/strategies/${id}${tab === "withdraw" ? "?panel=withdraw" : ""}`, { scroll: false });
     requestAnimationFrame(() => document.getElementById("panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   return (
@@ -298,7 +331,7 @@ function RulesChart({ view, record, rebalances, prices, now, price, w, t, width 
   if (bands.length === 0) return <BandDiagram w={w} t={t} price={price} width={width} />;
   const start = bands[0].from;
   const observed = [
-    ...(first ? [{ time: launch.time, price: ethUsd(launch.price) }] : []),
+    ...(first ? [{ time: launch.time, price: usdPerWei(launch.price) }] : []),
     ...shown.map((m) => ({ time: m.time!, price: Math.sqrt(m.low * m.high) })),
     ...prices,
   ].sort((a, b) => a.time - b.time);

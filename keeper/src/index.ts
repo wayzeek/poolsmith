@@ -1,4 +1,4 @@
-// The Poolsmith local service: one process that indexes the vault's logs into a JSON file, takes an hourly snapshot
+// The Poolsmith local service: one process that indexes the vault's logs and the pool's swaps into JSON files, takes an hourly snapshot
 // of every strategy (snapshots.ts), serves both over HTTP on localhost, and (unless --no-keeper) runs the keeper
 // that pokes strategies when their rules allow.
 //
@@ -20,6 +20,7 @@ import { startKeeper } from "./keeper.ts";
 import { serve } from "./server.ts";
 import { loadSigner, loadTraderSigner } from "./signer.ts";
 import { Snapshots } from "./snapshots.ts";
+import { SwapIndexer } from "./swaps.ts";
 import { readTradeSettings, startTrader } from "./trader.ts";
 
 const args = new Set(process.argv.slice(2));
@@ -59,8 +60,10 @@ if (trade) {
 
 const indexer = new Indexer(config, client);
 const snapshots = new Snapshots(config, client);
-serve(config, indexer, snapshots);
+const swaps = new SwapIndexer(config, client);
+serve(config, indexer, snapshots, swaps);
 indexer.start();
+swaps.start();
 snapshots.start();
 // With --align and --trade together, the trader asks the aligner for a check as soon as each trade lands.
 let alignNow: ((block: bigint) => void) | undefined;

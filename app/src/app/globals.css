@@ -746,3 +746,30 @@ td.mfacts{display:none}
   .slipline,.slipval,.slipgear{min-height:44px}
   .slipctl > button:not(.slipgear),.slipin{min-height:40px}
 }
+
+/* ---- strategy page tabs: Overview and Pool activity, links so the view can be shared ---- */
+.pagetabs{gap:var(--s3);margin:0 0 var(--s3);border-bottom:1px solid var(--line)}
+.pagetabs a{padding:0 0 8px;font-size:15px;color:var(--muted);text-decoration:none;border-bottom:1px solid transparent;margin-bottom:-1px}
+.pagetabs a:hover{color:var(--ink)}
+.pagetabs a[aria-current]{color:var(--ink);border-bottom-color:var(--accent)}
+/* ---- pool activity ---- */
+.poolstats{margin:0 0 var(--s3)}
+table.activity{width:100%;table-layout:fixed}
+table.activity th:nth-child(1),table.activity td:nth-child(1){width:140px}
+table.activity th:nth-child(2),table.activity td:nth-child(2){width:auto}
+table.activity th:nth-child(3),table.activity td:nth-child(3){width:78px}
+table.activity th:nth-child(4),table.activity td:nth-child(4){width:84px}
+table.activity th:nth-child(5),table.activity td:nth-child(5){width:78px}
+table.activity th.by,table.activity td.by{width:156px;padding-left:var(--s3)}
+table.activity td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.activity td:nth-child(2) a{text-decoration:none}
+.actmove{color:var(--accent)}
+.bycell{display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
+.bycell .portrait canvas.px{width:calc(var(--w)*1px)!important;height:calc(var(--h)*1px)!important}
+.poolaside .say{margin-top:var(--s1)}
+@media (max-width:640px){
+  table.activity{table-layout:auto}
+  table.activity td{white-space:normal}
+  table.activity td.ckey{font-size:15px;line-height:22px;text-align:right}
+  .poolfeed{margin-top:var(--s4)}
+}

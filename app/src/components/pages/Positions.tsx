@@ -86,7 +86,7 @@ export function Positions() {
                     <td className="r"><Signed value={p.changePct} /></td>
                     <td className="r ckey"><Signed value={p.resultPct} /></td>
                     <td className="mfacts">{`${usd(p.have)} now · ${p.putInKnown ? `${usd(p.putIn)} put in` : "put in not known"}`}</td>
-                    <td className="r cact"><Link className="link" href={`/strategies/${v.id}?tab=withdraw`}>Manage</Link></td>
+                    <td className="r cact"><Link className="link" href={`/strategies/${v.id}?panel=withdraw`}>Manage</Link></td>
                   </tr>
                 );
               })}
