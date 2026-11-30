@@ -91,7 +91,7 @@ export function Stat({ label, children, big }: { label: ReactNode; children: Rea
 }
 
 /** A heading with a line under it and a way forward: used for loading, error, empty and not-found states. */
-export function StateBlock({ title, children, action, role = "status", art }: { title: string; children?: ReactNode; action?: ReactNode; role?: "status" | "alert"; art?: boolean }) {
+export function StateBlock({ title, children, action, role = "status", art }: { title: string; children?: ReactNode; action?: ReactNode; role?: "status" | "alert"; /** true draws the empty rack; a node draws that instead. */ art?: boolean | ReactNode }) {
   const body = (
     <div>
       <h3>{title}</h3>
@@ -104,12 +104,34 @@ export function StateBlock({ title, children, action, role = "status", art }: { 
       {art ? (
         <div className="build" style={{ alignItems: "center" }}>
           {body}
-          <StageCanvas kind="rack" />
+          {art === true ? <StageCanvas kind="rack" /> : <div className="state-art">{art}</div>}
         </div>
       ) : (
         body
       )}
     </div>
+  );
+}
+
+/** A page that doesn't exist, with a way back and an optional second way forward. */
+export function Missing({ title, children, back, also, art = true }: { title: string; children?: ReactNode; back: { href: string; label: string }; also?: { href: string; label: string }; art?: boolean | ReactNode }) {
+  return (
+    <main id="main">
+      <div className="wrap">
+        <StateBlock
+          title={title}
+          art={art}
+          action={
+            <div className="state-actions">
+              <Link className="btn quiet" href={back.href}>{back.label}</Link>
+              {also ? <Link className="btn quiet" href={also.href}>{also.label}</Link> : null}
+            </div>
+          }
+        >
+          {children}
+        </StateBlock>
+      </div>
+    </main>
   );
 }
 

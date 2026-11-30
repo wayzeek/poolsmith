@@ -169,6 +169,9 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 .state{padding:var(--s4) 0;border-top:1px solid var(--line-strong)}
 .state h3{margin-bottom:var(--s1)}
 .state .btn{margin-top:var(--s2)}
+.state-actions{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.state-art{display:flex;justify-content:center}
+.state-art .portrait.lg canvas.px{width:calc(var(--w)*7px)!important;height:calc(var(--h)*7px)!important}
 .skel{height:16px;background:rgba(11,12,16,.08);margin:var(--s2) 0}
 .scrim{position:fixed;inset:0;background:rgba(11,12,16,.45);display:grid;place-items:center;padding:var(--s2);z-index:10}
 .modal{background:var(--paper);border:1px solid var(--ink);max-width:420px;width:100%;padding:var(--s3)}

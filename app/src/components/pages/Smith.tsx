@@ -5,7 +5,7 @@ import { RowPiece, pieceSlot } from "../RowPiece";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatEther, formatUnits } from "viem";
-import { isAddress } from "viem";
+import { getAddress, isAddress } from "viem";
 import { useQuery } from "@tanstack/react-query";
 import { useDisconnect } from "wagmi";
 import { useWallet } from "@/lib/wallet";
@@ -13,7 +13,7 @@ import { vaultAbi } from "@poolsmith/abi";
 import { gearOf, Portrait } from "../art";
 import { BadgeShelf } from "../Badges";
 import { badgeSources, smithBadges } from "@/lib/badges";
-import { StrategyName, Loading, LoadError, M, Stat, StateBlock, VsHolding } from "../ui";
+import { StrategyName, Loading, LoadError, M, Missing, Stat, VsHolding } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { useBalances, useDeployment, useMarket, usePositions, useRegistry, useWorld } from "@/lib/hooks";
@@ -26,19 +26,34 @@ import { Tip } from "../Tip";
 import { useTx } from "@/lib/tx-provider";
 import { usdOf } from "@/lib/position";
 
-function NotFound() {
+function NotAnAddress() {
   return (
-    <main id="main">
-      <div className="wrap">
-        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/leaderboard">Back to leaderboard</Link>} />
-      </div>
-    </main>
+    <Missing title="That isn't an address" back={{ href: "/leaderboard", label: "Back to leaderboard" }}>
+      Every smith lives at a wallet address, like /smiths/0x1234…abcd. This link has a typo somewhere.
+    </Missing>
+  );
+}
+
+/** A real address that hasn't forged anything: it already has a face, just no strategies yet. */
+function NoStrategiesYet({ addr }: { addr: string }) {
+  return (
+    <Missing
+      title="This smith hasn't forged anything yet"
+      back={{ href: "/leaderboard", label: "Back to leaderboard" }}
+      also={{ href: "/forge", label: "Forge a strategy" }}
+      art={<Portrait address={addr} size="lg" />}
+    >
+      Every address gets its own smith, and this is the one for <M>{shortAddress(addr)}</M>. Its strategies will show up here once it forges one.
+    </Missing>
   );
 }
 
 export function SmithPage() {
   const params = useParams<{ address: string }>();
-  const addr = params.address;
+  const raw = params.address;
+  const valid = isAddress(raw, { strict: false });
+  // One checksummed form for every lookup and call, whatever casing the link used.
+  const addr = valid ? getAddress(raw.toLowerCase()) : raw;
   const world = useWorld();
   const reg = useRegistry();
   const market = useMarket();
@@ -46,7 +61,6 @@ export function SmithPage() {
   const { deployment, client, chainId } = useDeployment();
   const { run, pendingKind } = useTx();
   const [confirm, setConfirm] = useState<{ id: number; name: string } | null>(null);
-  const valid = isAddress(addr);
   const positions = usePositions(valid ? (addr as `0x${string}`) : undefined);
   const own = valid && !!address && address.toLowerCase() === addr.toLowerCase();
 
@@ -60,14 +74,14 @@ export function SmithPage() {
     },
   });
 
-  if (!valid) return <NotFound />;
+  if (!valid) return <NotAnAddress />;
   if (world.isError) return <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>;
   if (!world.data) return <main id="main"><div className="wrap"><Loading what="creator" /></div></main>;
   const now = world.data.now;
   const records = world.data.records;
   const row = creatorRows(world.data.views, now).find((c) => c.address.toLowerCase() === addr.toLowerCase());
   const slot = pieceSlot(row?.strategies ?? []);
-  if (!row && !own) return <NotFound />;
+  if (!row && !own) return <NoStrategiesYet addr={addr} />;
 
   const readyUsd = ready.data && market.data ? usdOf(Number(ready.data.r0) * market.data.price + Number(ready.data.r1)) : 0;
   const nothing = !ready.data || (ready.data.r0 === 0n && ready.data.r1 === 0n);

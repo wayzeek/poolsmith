@@ -14,7 +14,7 @@ import { ReplayWeeks } from "../ReplayWeeks";
 import { Moves } from "../Moves";
 import { BadgeEmblems } from "../Badges";
 import { strategyBadges } from "@/lib/badges";
-import { AddressLink, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
+import { AddressLink, Loading, LoadError, M, Missing, Row, Signed, SmithLink, Stat, StrategyName } from "../ui";
 import { CUT_RULE, usd } from "@/lib/copy";
 import { cooldownText, fmtDay } from "@/lib/format";
 import { EXPLAIN } from "@/lib/explain";
@@ -41,13 +41,20 @@ export function StrategyPage() {
   );
 }
 
-function NotFound() {
+function NotAStrategy() {
   return (
-    <main id="main">
-      <div className="wrap">
-        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/">See all strategies</Link>} />
-      </div>
-    </main>
+    <Missing title="That isn't a strategy number" back={{ href: "/", label: "See all strategies" }}>
+      Strategies are numbered from 1, like /strategies/1.
+    </Missing>
+  );
+}
+
+/** A number past the last strategy: nobody has forged it yet, so it could be yours. */
+function NotForgedYet({ id, count }: { id: number; count: number }) {
+  return (
+    <Missing title={`Strategy #${id} hasn't been forged yet`} back={{ href: "/", label: "See all strategies" }} also={{ href: "/forge", label: "Forge a strategy" }}>
+      {count === 0 ? "No strategy has been forged yet. The first one could be yours." : `There ${count === 1 ? "is 1 strategy" : `are ${count} strategies`} so far. The next one could be yours.`}
+    </Missing>
   );
 }
 
@@ -58,7 +65,7 @@ function Inner() {
   const id = /^\d+$/.test(params.id) ? Number(params.id) : NaN;
   const view = world.data?.views.find((v) => v.id === id);
 
-  if (!Number.isInteger(id) || id < 1) return <NotFound />;
+  if (!Number.isInteger(id) || id < 1) return <NotAStrategy />;
   if (world.isLoading || (!world.data && !world.isError))
     return (
       <main id="main"><div className="wrap"><Loading what="strategy" /></div></main>
@@ -67,7 +74,7 @@ function Inner() {
     return (
       <main id="main"><div className="wrap"><LoadError onRetry={() => void world.refetch()} /></div></main>
     );
-  if (!view) return <NotFound />;
+  if (!view) return <NotForgedYet id={id} count={world.data.views.length} />;
   // ?tab=activity opens the pool's activity; ?panel=withdraw opens the withdraw side (?tab=withdraw is the older link).
   const page = search.get("tab") === "activity" ? "activity" : "overview";
   const panel = search.get("panel") === "withdraw" || search.get("tab") === "withdraw" ? "withdraw" : "deposit";

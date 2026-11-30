@@ -1,12 +1,9 @@
-import Link from "next/link";
-import { StateBlock } from "@/components/ui";
+import { Missing } from "@/components/ui";
 
 export default function NotFound() {
   return (
-    <main id="main">
-      <div className="wrap">
-        <StateBlock title="Nothing here" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/">See all strategies</Link>} />
-      </div>
-    </main>
+    <Missing title="This page was never forged" back={{ href: "/", label: "See all strategies" }}>
+      The link may be old or mistyped. Every strategy is still on the rack.
+    </Missing>
   );
 }
