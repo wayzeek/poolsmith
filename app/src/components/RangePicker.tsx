@@ -8,9 +8,7 @@ import { priceOfTick, simulateWeek, type PathRules } from "@/lib/week-sim";
 import { fmtPct } from "@/lib/format";
 import { usd } from "@/lib/copy";
 
-const W = 628;
 const H = 264;
-const LABEL_MARGIN = 124;
 /** A line can be grabbed anywhere within this many pixels of it, across the full width of the chart. */
 const HIT = 16;
 /** Arrow keys move one step (a tick spacing, 0.02%); PageUp and PageDown move ten. */
@@ -43,6 +41,7 @@ export function RangePicker({
   onHalfWidth,
   onPreset,
   week,
+  width = 628,
 }: {
   prices: number[];
   times: number[];
@@ -53,7 +52,11 @@ export function RangePicker({
   /** A quick pick was chosen: the starting point with this name. Defaults to setting the band alone. */
   onPreset?: (label: string) => void;
   week: string;
+  /** Drawn at this width, so a phone gets readable labels rather than a shrunken desktop chart. */
+  width?: number;
 }) {
+  const W = width;
+  const LABEL_MARGIN = W < 480 ? 108 : 124;
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Handle | null>(null);
   const [near, setNear] = useState(false);
@@ -260,7 +263,7 @@ export function RangePicker({
         {renderHandle("high", yHigh)}
         {renderHandle("low", yLow)}
       </svg>
-      <p className="note">{week}, scaled to end at today&apos;s price. Blue: moves back. Not a profit estimate.</p>
+      <p className="say">{`This band on ETH's real price over ${week}, scaled to end at today's price. The blue dots are where it would have moved back.`}</p>
       <div className="strip strip3" style={{ marginTop: "var(--s2)" }}>
         <Stat label="Moves"><M>{`${sim.moves.length} ${sim.moves.length === 1 ? "move" : "moves"}`}</M></Stat>
         <Stat label="In band"><M>{`${Math.round(sim.insideShare * 100)}%`}</M></Stat>
@@ -292,7 +295,7 @@ export function RangePicker({
           onCommit={(v) => onHalfWidth(halfWidthAt(today, v))}
         />
       </div>
-      <p className="note" style={{ marginTop: "var(--s1)" }}>The band stays centred on today&apos;s price, so changing one price moves the other.</p>
+      <p className="say">The band stays centred on today&apos;s price, so changing one price moves the other.</p>
     </section>
   );
 }

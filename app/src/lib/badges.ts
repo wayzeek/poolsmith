@@ -1,5 +1,5 @@
 /**
- * Badges: each comes from one real on-chain fact and nothing else, with the rule stated here. Strategy badges describe a
+ * Badges: each comes from one real onchain fact and nothing else, with the rule stated here. Strategy badges describe a
  * strategy; a smith's badges are the ones their strategies earned plus two of their own.
  */
 import { isRanked, type StrategyView } from "./stats.ts";

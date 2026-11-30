@@ -20,8 +20,8 @@ import { useBalances, useDeployment, useMarket, usePositions, useRegistry, useWo
 import { explorerOf } from "@/lib/chains";
 import { num } from "@/lib/copy";
 import { ETH_ICON, USDC_ICON } from "../ui";
-import { daysText, rankedText } from "@/lib/live-words";
-import { creatorRows, RANKS, rankedFrom, type CreatorRank } from "@/lib/stats";
+import { daysText } from "@/lib/live-words";
+import { creatorRows, RANKS, type CreatorRank } from "@/lib/stats";
 import { Tip } from "../Tip";
 import { useTx } from "@/lib/tx-provider";
 import { usdOf } from "@/lib/position";
@@ -112,7 +112,7 @@ export function SmithPage() {
           {own ? <DisconnectLink /> : null}
         </div>
 
-        <div className={`strip ${own ? (row ? "" : "strip4") : "strip3"}`} style={{ marginTop: "var(--s4)" }}>
+        <div className={`strip bare ${own ? (row ? "" : "strip4") : "strip3"}`} style={{ marginTop: "var(--s4)" }}>
           <Stat label="Earned as creator" big><M>{usd(row?.earned ?? 0, 2)}</M></Stat>
           {own ? <WalletStat /> : null}
           {own ? (
@@ -131,36 +131,35 @@ export function SmithPage() {
           ) : null}
         </div>
 
-        <section className="sec">
+        <section className="sec group">
           <h2>Rank</h2>
           <RankLadder rank={rank} own={own} address={addr} />
         </section>
 
-        <section className="sec">
+        <section className="sec group">
           <h2>Badges</h2>
           <BadgeShelf earned={row ? smithBadges(row.strategies, now) : []} sources={sources} />
         </section>
 
-        <section className="sec">
+        <section className="sec group">
           <h2>Strategies</h2>
           {!row ? (
             <p className="emptyline">
               <span className="muted">{own ? "You haven't forged a strategy yet." : "No strategies yet."}</span>
-              {own ? <Link className="btn primary" href="/create">Forge a strategy</Link> : null}
+              {own ? <Link className="btn primary" href="/forge">Forge a strategy</Link> : null}
             </p>
           ) : (
           <>
-          <table style={{ marginTop: "var(--s3)" }}>
+          <table className="stack" style={{ marginTop: "var(--s3)" }}>
             <thead>
               <tr><th>Strategy</th><th className="r">vs just holding</th><th className="r">Live for</th><th className="r"></th></tr>
             </thead>
             <tbody>
               {row.strategies.map((v) => {
                 const closed = v.status === "retired";
-                const from = rankedFrom(v, now);
                 return (
                   <tr key={v.id}>
-                    <td>
+                    <td className="cname">
                       <div className="cellflex" style={{ gap: "var(--s1)" }}>
                         <RowPiece view={v} slot={slot} />
                         <div>
@@ -169,15 +168,15 @@ export function SmithPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="r"><VsHolding record={records.get(v.id)} pct={v.recordPct} /></td>
+                    <td className="r ckey"><VsHolding record={records.get(v.id)} pct={v.recordPct} /></td>
                     <td className="r">
                       <M>{daysText(Math.max(0, now - v.launchedAt))}</M>
-                      {from ? <span className="sub">{rankedText(from)}</span> : null}
                     </td>
-                    <td className="r">
+                    <td className="mfacts">{`${daysText(Math.max(0, now - v.launchedAt))} live`}</td>
+                    <td className="r cact">
                       {own ? (
                         <span style={{ display: "inline-flex", gap: "var(--s3)", alignItems: "center" }}>
-                          <Link className="link" href={`/create?from=${v.id}`}>New version</Link>
+                          <Link className="link" href={`/forge?from=${v.id}`}>New version</Link>
                           <button className="btn quiet sm" disabled={closed || pendingKind === "retire"} onClick={() => setConfirm({ id: v.id, name: reg.label(v) })}>Stop new deposits</button>
                         </span>
                       ) : null}

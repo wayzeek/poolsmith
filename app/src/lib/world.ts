@@ -1,7 +1,7 @@
 import type { Address, PublicClient } from "viem";
 import { loadAccount, loadAllLogs, loadAllStrategies, loadBlockTimes, loadPricesAt, loadSnapshots, type DepositLog, type RebalanceLog } from "./chain-data.ts";
 import { feesPerShare, launchOf, liveRecord, recordSeries, valuePerShare, type Launch, type Ledger, type SnapshotPoint, type SupplyEvent } from "./record.ts";
-import { putInValue } from "./position.ts";
+import { ethUsd, putInValue } from "./position.ts";
 import type { Deployment } from "./chains.ts";
 import type { StrategyData } from "./types.ts";
 import { countBandMoves, strategyView, type Holder, type PriceInputs, type StrategyView } from "./stats.ts";
@@ -18,6 +18,8 @@ export type World = {
   rebalances: RebalanceLog[];
   /** Each strategy's live record per $1,000 put in at launch, keyed by id; null parts where it has none yet. */
   records: Map<number, StrategyRecord>;
+  /** ETH's oracle price at each hourly snapshot, oldest first: the price line on a strategy's band chart. */
+  prices: { time: number; price: number }[];
 };
 
 export type StrategyRecord = { launch: Launch | null; ledger: Ledger | null; series: ReturnType<typeof recordSeries> | null };
@@ -87,7 +89,8 @@ export async function loadWorld(client: PublicClient, d: Deployment, chainId: nu
       now,
     ),
   );
-  return { now, views, holders, deposits, rebalances: logs.rebalances, records };
+  const ethPrices = snapshots.map((p) => ({ time: p.time, price: ethUsd(p.price) })).sort((a, b) => a.time - b.time);
+  return { now, views, holders, deposits, rebalances: logs.rebalances, records, prices: ethPrices };
 }
 
 /**

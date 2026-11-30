@@ -244,7 +244,7 @@ td.r,th.r{text-align:right}
 .cols{grid-template-columns:minmax(0,1fr) 380px;gap:var(--s5)}
 .build{grid-template-columns:minmax(0,1fr) 380px;gap:var(--s5)}
 .aside{border-top:1px solid var(--line-strong);padding-top:var(--s3)}
-.vn{display:block;width:100%;font-size:13px;line-height:18px;color:var(--muted)}
+.vn{display:block;width:100%}
 .row>.v{display:block}
 .inp input{font-family:var(--font-mono),ui-monospace,monospace}
 .inp.txt input{font-family:var(--font-sans),system-ui,sans-serif}
@@ -279,8 +279,6 @@ td.r,th.r{text-align:right}
 .sumrow{display:flex;justify-content:space-between;gap:var(--s2);padding:4px 0;font-size:13px;line-height:18px}
 .sumrow>span:first-child{color:var(--muted)}
 .sumrow>span:last-child{text-align:right}
-.setrow{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:var(--s2)}
-.slipbox{margin-bottom:var(--s2)}
 .steps2{display:flex;gap:var(--s3);font-size:13px;line-height:18px;color:var(--faint);margin:0 0 var(--s1)}
 .steps2 span[aria-current]{color:var(--ink)}
 .msg{font-size:13px;line-height:18px;font-weight:500}
@@ -290,6 +288,9 @@ td.r,th.r{text-align:right}
 .dot.hollow{background:transparent;border:1px solid var(--ink)}
 .group .inp{max-width:420px}
 .strip3{grid-template-columns:1.5fr repeat(2,1fr)}
+.strip.bare{border:0;padding:0}
+/* A page made of distinct groups: one hairline and generous space between them, never rules inside a group. */
+.sec.group{border-top:1px solid var(--line);padding-top:var(--s4);margin-top:var(--s5)}
 .walletwrap{position:relative}
 .wmenu{position:absolute;right:0;top:calc(100% + 8px);width:280px;background:var(--paper);border:1px solid var(--ink);padding:var(--s2);z-index:20}
 .wmenu .bal{display:flex;justify-content:space-between;align-items:center;padding:6px 0}
@@ -378,7 +379,7 @@ button:disabled{cursor:not-allowed}
 .portrait.lg canvas.px{width:calc(var(--w)*5px)!important;height:calc(var(--h)*5px)!important}
 .byline{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s1);color:var(--muted)}
 .creatorcell{display:flex;align-items:center;gap:var(--s1);min-width:0}
-/* names are untrusted and unbounded on-chain (the contract only emits them), so a name shows at most two lines */
+/* names are untrusted and unbounded onchain (the contract only emits them), so a name shows at most two lines */
 a.nm,.nm{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .creatorcell a,.creatorcell p{white-space:nowrap}
 .shead + .byline{margin:calc(-1*var(--s2)) 0 var(--s3)}
@@ -513,6 +514,26 @@ td.r .inl{margin-left:6px}
 .howbody table{margin-top:var(--s3)}
 .howbody section>.note,.howbody .visual .note{margin-top:var(--s1)}
 .howbody .lead2{margin-top:var(--s4)}
+.howbody section>table+p,.howbody section>.visual+p{margin-top:var(--s3)}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s3);margin-top:var(--s3);max-width:640px}
+.trio h3,.pair h3{margin-bottom:var(--s1)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4);max-width:640px}
+ul.plain{list-style:none;padding:0;margin:0;display:grid;gap:var(--s2)}
+ol.sequence{list-style:none;padding:0;margin:var(--s3) 0 0;max-width:600px}
+ol.sequence li{position:relative;padding:0 0 var(--s3) 32px}
+ol.sequence li:last-child{padding-bottom:0}
+ol.sequence li::before{content:"";position:absolute;left:4px;top:9px;width:8px;height:8px;border-radius:50%;background:var(--ink)}
+ol.sequence li:last-child::before{background:var(--accent)}
+ol.sequence li::after{content:"";position:absolute;left:7px;top:24px;bottom:4px;width:2px;background:radial-gradient(circle,var(--grey) 1px,transparent 1.2px) 0 0/2px 6px repeat-y}
+ol.sequence li:last-child::after{display:none}
+ol.sequence h3{margin-bottom:4px}
+ol.sequence.latest li:first-child::before{background:var(--accent)}
+ol.sequence.latest li:last-child::before{background:var(--ink)}
+ol.sequence.latest li:only-child::before{background:var(--accent)}
+table.costs{margin-top:var(--s1)}
+table.costs td:last-child,table.costs th:last-child{padding-left:var(--s3)}
+.strip.facts{margin:0 0 var(--s4)}
+@media (max-width:640px){.trio,.pair{grid-template-columns:1fr;gap:var(--s3)}}
 @media (max-width:640px){.howbody .rows{--label:1fr}}
 .hmrow{display:flex;gap:var(--s3);align-items:flex-start}
 .hmrow p{max-width:520px}
@@ -538,6 +559,8 @@ fieldset.forgeleft.locked{opacity:.55;pointer-events:none}
 .captions span:nth-child(3){padding-left:0}
 .catch{margin-top:var(--s3);max-width:560px}
 .styleline{margin:0 0 var(--s3);max-width:620px}
+.say{margin-top:var(--s2);max-width:620px}
+.sec>h2+.say{margin-top:0}
 table.weeks tr.total td{border-top:1px solid var(--line-strong)}
 td .cellflex>div{white-space:nowrap}
 
@@ -558,12 +581,12 @@ td .cellflex>div{white-space:nowrap}
 .profout{align-self:start;margin-top:var(--s1)}
 .walletmini{display:grid;gap:2px;font-size:15px;line-height:22px}
 .emptyline{display:flex;align-items:center;gap:var(--s3)}
-.ladder{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
-.ladder li{padding:var(--s2) var(--s2) 0 0;border-top:3px solid transparent;margin-top:-2px;color:var(--faint)}
-.ladder li.held{border-top-color:var(--ink);color:var(--ink)}
+.ladder{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr)}
+.ladder li{padding:0 var(--s2) 0 0;color:var(--faint)}
+.ladder li.held{color:var(--ink)}
 .ladder .rung{display:flex;align-items:center;gap:var(--s1);font-size:17px;line-height:26px;margin-bottom:4px}
 .ladder li:not(.held) .portrait{opacity:.45}
-.ladder li .note{display:block;max-width:28ch}
+.ladder li .note{display:block;max-width:30ch;font-size:15px;line-height:22px}
 .rankrows .row{align-items:center}
 .rankrows .k{display:flex;align-items:center;gap:var(--s1)}
 .howbody .rows+.note{margin-top:var(--s3)}
@@ -597,3 +620,124 @@ table.dense th.r,table.dense td.r{padding-left:var(--s2)}
 }
 /* a hidden tooltip near the edge must not widen the page */
 html,body{overflow-x:clip}
+
+/* ---- phone composition: a phone gets its own layout, not a squeezed desktop ---- */
+.m-only{display:none}
+td.mfacts{display:none}
+.tip.tipopen .tiptext{opacity:1;visibility:visible;pointer-events:auto}
+@media (max-width:900px){
+  /* strategy page: the deposit panel comes right after the record, before the longer sections */
+  .scols{display:flex;flex-direction:column;gap:0}
+  .scols > .smain{display:contents}
+  .scols > .smain > *{order:2}
+  .scols > .smain > .early{order:0}
+  .scols > .aside{order:1;margin-top:var(--s4);align-self:stretch;min-width:0;width:100%}
+}
+@media (max-width:640px){
+  .m-only{display:block}
+  .phonebar.m-only,.forgepeek.m-only{display:flex}
+  /* header: the logo and one Menu; links, wallet and network open in the sheet */
+  .nav .wrap{flex-wrap:nowrap;height:56px;padding-top:0;padding-bottom:0;position:relative}
+  .nav .right > *:not(.menubtn){display:none!important}
+  .nav .btn.menubtn{border:0;background:none;padding:0 0 0 var(--s2);min-height:44px;font-size:16px;color:var(--ink)}
+  /* the sheet: pages as full rows, then the account apart from them; one hairline between the two groups only */
+  .nav nav.open{position:absolute;left:0;right:0;top:56px;display:flex;flex-direction:column;gap:0;background:var(--paper);padding:var(--s1) var(--gut) var(--s2);border-top:0;border-bottom:1px solid var(--line);box-shadow:0 12px 24px rgba(11,12,16,.06);z-index:60}
+  .nav nav.open a{display:flex;align-items:center;height:auto;min-height:48px;margin:0;padding:0;border:0;border-radius:0;font-size:17px;color:var(--muted);background:none}
+  .nav nav.open a:hover{background:none;color:var(--ink)}
+  .nav nav.open a[aria-current]{color:var(--ink)}
+  .nav nav.open a[aria-current] > :first-child,.nav nav.open > a[aria-current]{text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:1px;text-underline-offset:6px}
+  .nav nav.open{align-items:stretch}
+  .nav nav.open .sheetacct{display:flex!important;flex-direction:column;align-self:stretch;width:100%;margin-top:var(--s1);padding-top:var(--s1);border-top:1px solid var(--line)}
+  .nav nav.open .sheetrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;width:100%;padding:0;border:0;background:none;font:inherit;font-size:17px;color:var(--ink);text-align:left;text-decoration:none;cursor:pointer}
+  .nav nav.open a.sheetrow{justify-content:flex-start;color:var(--ink)}
+  .nav nav.open .sheetnet{cursor:default}
+  .nav nav.open .sheetnet .link{font-size:17px}
+  /* type: nothing smaller than reads comfortably on a phone */
+  .note,.field .help,.sub,details.why p,.vn,.row>.k,.bar .k{font-size:15px;line-height:22px}
+  /* home: a short hero, so the first screen shows the pitch, the forge and the start of the list */
+  .hero{display:block}
+  .display{font-size:34px;line-height:38px}
+  .hero .catch{font-size:16px;line-height:24px;margin-top:var(--s1)}
+  .hero .stagebtn{margin-top:var(--s3);width:auto}
+  #strategies{margin-top:var(--s3)}
+  /* tables become stacked rows: name and the key figure, then the facts in one line */
+  main table.stack{display:block;overflow:visible}
+  table.stack thead,table.stack colgroup{display:none}
+  table.stack tbody{display:block;width:100%}
+  table.stack tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name key" "facts facts" "act act";column-gap:var(--s2);row-gap:4px;padding:14px 0;border-bottom:1px solid var(--line)}
+  table.stack td{display:none;padding:0!important;border:0!important;height:auto!important}
+  table.stack td.cname{display:block;grid-area:name;min-width:0}
+  table.stack td.ckey{display:block;grid-area:key;align-self:center;text-align:right;font-size:20px;line-height:26px}
+  table.stack td.ckey .n{font-size:20px}
+  table.stack td.mfacts{display:block;grid-area:facts;color:var(--muted);font-size:15px;line-height:22px}
+  table.stack td.cact{display:block;grid-area:act;text-align:left;padding-top:var(--s1)!important}
+  /* strategy page */
+  .shead{flex-wrap:wrap;row-gap:var(--s1)}
+  .shead > .piecetip{margin-left:0;flex-basis:100%;order:3}
+  .byline{flex-wrap:nowrap;white-space:nowrap}
+  .strip.facts{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:var(--s2)}
+  main.hasbar{padding-bottom:calc(var(--s6) + 72px)}
+  .phonebar{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--paper);border-top:1px solid var(--line);padding:10px var(--gut) calc(10px + env(safe-area-inset-bottom));gap:var(--s2);align-items:center}
+  .phonebar .btn{flex:1;min-height:48px;font-size:16px}
+  .phonebar .link{min-height:48px;padding:0 var(--s1);font-size:16px}
+  /* forge: a compact preview stays under the header while the controls scroll */
+  .forgepeek{position:sticky;top:56px;z-index:9;gap:10px;align-items:center;background:var(--paper);border-bottom:1px solid var(--line);margin:var(--s2) calc(-1 * var(--gut)) 0;padding:var(--s1) var(--gut)}
+  .forgepeek .piece canvas.px{width:calc(var(--w)*1px)!important;height:calc(var(--h)*1px)!important}
+  .forgepeek .pk{font-size:14px;line-height:20px;min-width:0}
+  input[type=range]{min-height:44px}
+  /* a tip opens as a strip near the bottom of the screen, above the action bar, so it is never cut off */
+  .tip .tiptext{position:fixed;left:var(--gut);right:var(--gut);top:auto;bottom:88px;width:auto;max-width:none;font-size:15px;line-height:22px;padding:12px 14px}
+  .shead > .piecetip .tiptext,.ledgerstrip .stat:nth-child(even) .tiptext{left:var(--gut);right:var(--gut)}
+  /* costs: the cost and its amount on one line, when it is paid under it */
+  table.costs,table.costs tbody{display:block;overflow:visible}
+  table.costs thead{display:none}
+  table.costs tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s2);padding:12px 0;border-bottom:1px solid var(--line)}
+  table.costs td{padding:0!important;border:0!important;height:auto!important}
+  table.costs td:nth-child(2){text-align:right}
+  table.costs td:nth-child(3){grid-column:1/-1;color:var(--muted)}
+  /* tap targets */
+  .btn{min-height:44px}
+}
+
+/* ---- amount box, laid out as on Uniswap: label and quick amounts, amount and token, dollars and balance ---- */
+.tbox{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label quick" "mid mid" "bot bot";align-items:center;border:1px solid var(--line-strong);border-radius:2px;padding:12px var(--s2) 10px;transition:border-color .15s,box-shadow .15s}
+.tbox:hover{border-color:var(--ink)}
+.tbox:focus-within{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.tbox.bad{border-style:dashed;border-color:var(--ink)}
+.tbox.locked{border-color:var(--line)}
+.tblabel{grid-area:label;font-size:13px;line-height:24px;color:var(--muted)}
+.tbmid{grid-area:mid}
+.tbbot{grid-area:bot}
+/* quick amounts: shown on hover or focus within the box, faded otherwise but still in the tab order; their space is kept */
+.tbquick{grid-area:quick;display:flex;gap:2px;opacity:0;transition:opacity .12s ease}
+.tbox:hover .tbquick,.tbox:focus-within .tbquick{opacity:1}
+.tbquick button{background:none;border:0;font:inherit;font-size:13px;line-height:18px;color:var(--muted);padding:3px 6px;cursor:pointer;border-radius:2px}
+.tbquick button:hover,.tbquick button:focus-visible{color:var(--ink);background:var(--line)}
+@media (hover:none){.tbox:hover .tbquick{opacity:0}.tbox:focus-within .tbquick{opacity:1}}
+.tbmid{display:flex;align-items:center;gap:var(--s2);margin:6px 0 4px}
+.tbmid input{flex:1;min-width:0;border:0;background:transparent;outline:0;padding:0;font:400 30px/38px var(--font-mono),ui-monospace,monospace;letter-spacing:-.02em;color:var(--ink)}
+.tbmid input::placeholder{color:var(--grey)}
+.tbunit{flex:none;font-size:15px;color:var(--muted)}
+.tbbot{display:flex;justify-content:space-between;gap:var(--s2);font-size:13px;line-height:18px;color:var(--muted);min-height:18px}
+/* ---- max slippage: one line, and the gear opens its controls in place ---- */
+.slip{margin-bottom:var(--s2)}
+.slipline{display:flex;justify-content:space-between;align-items:center;gap:var(--s2);min-height:36px;font-size:15px;line-height:22px;color:var(--ink)}
+.gear{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin-right:-7px;background:none;border:0;color:var(--muted);cursor:pointer;border-radius:2px}
+.gear:hover,.gear[aria-expanded=true]{color:var(--ink);background:var(--line)}
+.slip.open .slipline > .tip{margin-right:auto}
+.slipctl{display:inline-flex;align-items:center;gap:6px}
+.slipctl > button{background:none;border:1px solid var(--line-strong);border-radius:2px;font:inherit;font-size:14px;line-height:20px;padding:5px 10px;cursor:pointer;color:var(--muted)}
+.slipctl > button.on{border-color:var(--ink);color:var(--ink)}
+.slipin{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--line-strong);border-radius:2px;padding:5px 8px;font-family:var(--font-mono);font-size:14px;line-height:20px}
+.slipin:focus-within{border-color:var(--ink)}
+.slipin.bad{border-style:dashed;border-color:var(--ink)}
+.slipin input{width:48px;border:0;outline:0;background:transparent;font:inherit;text-align:right;padding:0;color:var(--ink)}
+.slipwarn{margin-top:4px;font-size:15px;line-height:22px;color:var(--down)}
+.slipwarn.msg{color:inherit}
+@media (max-width:640px){
+  .tblabel,.tbbot{font-size:15px;line-height:22px}
+  .tbquick button{font-size:15px;padding:8px 8px;min-height:36px}
+  .tbmid input{font-size:28px}
+  .gear{width:44px;height:44px;margin-right:-12px}
+  .slipctl > button,.slipin{min-height:40px}
+}

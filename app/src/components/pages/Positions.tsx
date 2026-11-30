@@ -56,13 +56,13 @@ export function Positions() {
       const hold = all.reduce((n, p) => n + p.hold, 0);
       body = (
         <>
-          <div className="strip strip4" style={{ marginTop: "var(--s4)" }}>
+          <div className="strip strip4 bare" style={{ marginTop: "var(--s4)" }}>
             <Stat label="Value" big><M>{usd(now)}</M></Stat>
-            <Stat label="Put in"><M>{known ? usd(put) : "—"}</M></Stat>
+            <Stat label="Put in"><M>{known ? usd(put) : "Not known"}</M></Stat>
             <Stat label="Your money"><Signed value={known && put > 0 ? (kept / put - 1) * 100 : null} /></Stat>
             <Stat label="vs just holding"><Signed value={hold > 0 ? (kept / hold - 1) * 100 : null} /></Stat>
           </div>
-          <table style={{ marginTop: "var(--s4)" }}>
+          <table className="stack" style={{ marginTop: "var(--s5)" }}>
             <thead>
               <tr>
                 <th>Strategy</th>
@@ -78,14 +78,15 @@ export function Positions() {
               {mine.map((v) => {
                 const p = positions.data.get(v.id)!;
                 return (
-                  <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategy/${v.id}`)}>
-                    <td><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine /></div></div></td>
+                  <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategies/${v.id}`)}>
+                    <td className="cname"><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine /></div></div></td>
                     <td><CreatorCell address={v.smith} /></td>
-                    <td className="r"><M>{p.putInKnown ? usd(p.putIn) : "—"}</M></td>
+                    <td className="r"><M>{p.putInKnown ? usd(p.putIn) : "Not known"}</M></td>
                     <td className="r"><M>{usd(p.have)}</M></td>
                     <td className="r"><Signed value={p.changePct} /></td>
-                    <td className="r"><Signed value={p.resultPct} /></td>
-                    <td className="r"><Link className="link" href={`/strategy/${v.id}?tab=withdraw`}>Manage</Link></td>
+                    <td className="r ckey"><Signed value={p.resultPct} /></td>
+                    <td className="mfacts">{`${usd(p.have)} now · ${p.putInKnown ? `${usd(p.putIn)} put in` : "put in not known"}`}</td>
+                    <td className="r cact"><Link className="link" href={`/strategies/${v.id}?tab=withdraw`}>Manage</Link></td>
                   </tr>
                 );
               })}
@@ -101,7 +102,7 @@ export function Positions() {
       <div className="wrap">
         <h1>My positions</h1>
         {body}
-        {isCreator ? <p style={{ marginTop: "var(--s4)" }}><Link className="link" href={`/smith/${address}`}>Your creator page</Link></p> : null}
+        {isCreator ? <p style={{ marginTop: "var(--s4)" }}><Link className="link" href={`/smiths/${address}`}>Your creator page</Link></p> : null}
       </div>
     </main>
   );

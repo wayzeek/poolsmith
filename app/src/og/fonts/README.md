@@ -1,0 +1,1 @@
+Fonts for the share images, which `next/font` does not reach. IBM Plex Sans and IBM Plex Mono (IBM, SIL Open Font License 1.1) and Pixelify Sans (Stefie Justprince, SIL Open Font License 1.1), Latin subsets in WOFF from the Fontsource packages.

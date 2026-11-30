@@ -9,36 +9,61 @@ import { fmtPct } from "@/lib/format";
 import { useDeployment } from "@/lib/hooks";
 import { ORACLE_DEVIATION } from "@/lib/pushed";
 import { TokenIcon } from "../ui";
+import { Tip } from "../Tip";
+import { AUTO_SLIPPAGE, useSlippage } from "@/lib/slippage-setting";
 
 /** The zapper's ABI plus the vault's custom errors, so a revert inside the vault still reads by name when the zapper is called. */
 export const zapperCallAbi = [...zapperAbi, ...vaultAbi.filter((x) => x.type === "error")] as const;
 
-export function PriceProtection({ slip, setSlip }: { slip: string; setSlip: (v: string) => void }) {
+const SLIP_MEANING = "The transaction is cancelled if the price moves against you by more than this before it lands.";
+
+/**
+ * Max slippage, as on Uniswap: Auto or a percentage typed freely, shared by deposit, withdraw and forge and remembered
+ * in this browser. Collapsed it is one line; the gear opens the controls in place, pushing the panel down, never over it.
+ */
+export function SlippageSettings() {
+  const sl = useSlippage();
   const [open, setOpen] = useState(false);
+  const warn =
+    sl.warning === "low"
+      ? "Below 0.1% your transaction may fail, so 0.1% is used."
+      : sl.warning === "high"
+        ? "Above 5% your transaction may be frontrun."
+        : sl.warning === "invalid"
+          ? "Use 0.1% to 50%. Auto applies until then."
+          : null;
+  const label = (
+    <Tip focusable text={SLIP_MEANING}>
+      <span className="rulename">Max slippage</span>
+    </Tip>
+  );
   return (
-    <>
-      <div className="setrow">
-        <span className="note">Price protection {slip}%</span>
-        <button className="link note" onClick={() => setOpen((o) => !o)}>
-          {open ? "Done" : "Change"}
+    <div className={`slip${open ? " open" : ""}`}>
+      <div className="slipline">
+        {open ? (
+          <>
+            {label}
+            <span className="slipctl">
+              <button className={sl.auto ? "on" : undefined} aria-pressed={sl.auto} onClick={sl.setAuto}>Auto</button>
+              <span className={`slipin${sl.warning === "invalid" ? " bad" : ""}`}>
+                <input inputMode="decimal" autoComplete="off" placeholder={AUTO_SLIPPAGE} aria-label="Custom max slippage in percent" value={sl.custom} onChange={(e) => sl.setCustom(e.target.value.replace(/[^0-9.]/g, ""))} autoFocus={!sl.auto} />%
+              </span>
+            </span>
+          </>
+        ) : (
+          <span>
+            {label} <span className="nn">{`${sl.text}%`}</span>
+            {sl.auto ? <span className="muted"> · Auto</span> : null}
+          </span>
+        )}
+        <button className="gear" aria-label={open ? "Close settings" : "Settings"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <svg width="16" height="16" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+          <path fill="currentColor" d="M6 0h4v1h-4zM6 1h4v1h-4zM2 2h2v1h-2zM6 2h4v1h-4zM12 2h2v1h-2zM2 3h12v1h-12zM3 4h10v1h-10zM3 5h3v1h-3zM10 5h3v1h-3zM0 6h5v1h-5zM11 6h5v1h-5zM0 7h5v1h-5zM11 7h5v1h-5zM0 8h5v1h-5zM11 8h5v1h-5zM0 9h5v1h-5zM11 9h5v1h-5zM3 10h3v1h-3zM10 10h3v1h-3zM3 11h10v1h-10zM2 12h12v1h-12zM2 13h2v1h-2zM6 13h4v1h-4zM12 13h2v1h-2zM6 14h4v1h-4zM6 15h4v1h-4z" />
+        </svg>
         </button>
       </div>
-      {open ? (
-        <div className="slipbox">
-          <div className="shares">
-            {/* The prototype's three presets: small steps, since one rebalance or a few swaps move the mix by about that much. The lib accepts 0.1% to 50%. */}
-            {["0.1", "0.5", "1"].map((v) => (
-              <button key={v} onClick={() => setSlip(v)} aria-pressed={slip === v}>
-                {v}%
-              </button>
-            ))}
-          </div>
-          <p className="note" style={{ marginTop: "var(--s1)" }}>
-            Cancels the transaction if ETH moves more than this first.
-          </p>
-        </div>
-      ) : null}
-    </>
+      {warn ? <p className={sl.warning === "invalid" ? "msg slipwarn" : "slipwarn"} role="status">{warn}</p> : null}
+    </div>
   );
 }
 
@@ -78,48 +103,71 @@ export function PushedNote({ gap }: { gap: number | null | undefined }) {
 export type PayToken = "ETH" | "USDC";
 
 /**
- * One line to pay with: the amount, the wallet's balance with Max, and a dropdown that picks ETH or USDC.
+ * The amount box, laid out as on Uniswap because people already know it: the label and the quick amounts on top (shown
+ * on hover or focus, with their space kept so nothing moves), the amount and the token below, and under it the amount's
+ * dollar value and the balance. With no token picker (`unit` instead), it takes a share in percent.
  */
-export function TokenField({
+export function TokenBox({
   id,
+  label,
   token,
   onToken,
+  unit,
   value,
   onChange,
   bad,
   describedBy,
+  usd: usdText,
   balance,
-  onMax,
-  maxDisabled,
+  onPct,
   locked,
 }: {
   id: string;
-  token: PayToken;
-  onToken: (t: PayToken) => void;
+  label: string;
+  token?: PayToken;
+  onToken?: (t: PayToken) => void;
+  /** Shown in place of the token picker, such as "%". */
+  unit?: string;
   value: string;
   onChange: (v: string) => void;
   bad?: boolean;
   describedBy?: string;
-  /** Formatted balance, or null when no wallet is connected. */
+  /** The typed amount in dollars, or null when there is none to show. */
+  usd: string | null;
+  /** The balance with its unit, or null when no wallet is connected. */
   balance: string | null;
-  onMax: () => void;
-  maxDisabled?: boolean;
+  /** Sets a share of the balance; 100 is Max. Absent when there is nothing to take a share of. */
+  onPct?: (pct: number) => void;
   /** Fixed once the amount is spent on a first step. */
   locked?: boolean;
 }) {
   return (
-    <div className={`tokin one${bad ? " bad" : ""}`}>
-      <div className="tr">
-        <input id={id} inputMode="decimal" autoComplete="off" aria-label={`${token} to pay`} aria-describedby={describedBy} value={value} readOnly={locked} onChange={(e) => onChange(e.target.value)} />
-        {balance !== null ? (
-          <span className="note bal">
-            Balance <span className="nn">{balance}</span>{" "}
-            <button className="link note" disabled={maxDisabled} onClick={onMax}>
-              Max
-            </button>
-          </span>
-        ) : null}
-        <TokenPicker token={token} onToken={onToken} disabled={locked} />
+    <div className={`tbox${bad ? " bad" : ""}${locked ? " locked" : ""}`}>
+      <label className="tblabel" htmlFor={id}>{label}</label>
+      <div className="tbmid">
+        <input
+          id={id}
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="0"
+          aria-describedby={describedBy}
+          value={value}
+          readOnly={locked}
+          onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ""))}
+        />
+        {unit ? <span className="tbunit">{unit}</span> : token && onToken ? <TokenPicker token={token} onToken={onToken} disabled={locked} /> : null}
+      </div>
+      {/* After the input in the page order, so Tab reaches them next; drawn at the top right like Uniswap's. */}
+      {onPct && !locked ? (
+        <span className="tbquick" role="group" aria-label="Quick amounts">
+          {[25, 50, 75, 100].map((p) => (
+            <button key={p} type="button" onClick={() => onPct(p)}>{p === 100 ? "Max" : `${p}%`}</button>
+          ))}
+        </span>
+      ) : null}
+      <div className="tbbot">
+        <span>{usdText ?? "\u00a0"}</span>
+        <span className="nn">{balance ?? ""}</span>
       </div>
     </div>
   );

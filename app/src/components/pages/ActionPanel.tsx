@@ -13,13 +13,14 @@ import { useDeployment, useMarket, usePositions, useAccountIn, useFeedHeartbeat,
 import { ROYALTY_GRACE_AGE, freshUntilLanding } from "@/lib/oracle";
 import { inRangeLiquidity, strategyAssets } from "@/lib/liquidity";
 import { withdrawPreview } from "@/lib/position";
-import { minusBps, slippageBps } from "@/lib/slippage";
+import { minusBps } from "@/lib/slippage";
+import { useSlippage } from "@/lib/slippage-setting";
 import { useTx } from "@/lib/tx-provider";
 import { fmtPct } from "@/lib/format";
 import { AUTH_VALID_SECONDS, WITHDRAW_AUTH_TYPES, authDomain, newNonce, withdrawAuth } from "@/lib/zap-auth";
 import { isWithdrawQuote, quoteZapWithdraw } from "@/lib/zap";
 import type { StrategyView } from "@/lib/stats";
-import { PriceProtection, usePrimary, zapperCallAbi } from "./panel-parts";
+import { SlippageSettings, TokenBox, usePrimary, zapperCallAbi } from "./panel-parts";
 import { SingleDeposit } from "./ZapDeposit";
 
 
@@ -41,7 +42,7 @@ export function ActionPanel({ view, initialTab }: { view: StrategyView; initialT
     </div>
   );
 
-  if (tab === "withdraw") return <WithdrawTab view={view} tabs={tabs} stale={stale} />;
+  if (tab === "withdraw") return <WithdrawTab view={view} tabs={tabs} />;
   if (retired || stale)
     return (
       <>
@@ -63,7 +64,7 @@ export function ActionPanel({ view, initialTab }: { view: StrategyView; initialT
 /** What the withdrawal pays out in: one token through the zapper, or both straight from the vault. */
 type Receive = "ETH" | "USDC" | "Both";
 
-function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.ReactNode; stale: boolean }) {
+function WithdrawTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode }) {
   const s = view.strategy;
   const config = useConfig();
   const { address } = useWallet();
@@ -75,8 +76,11 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
   const account = useAccountIn(s.id, address);
   const positions = usePositions(address);
   const { run, pendingKind } = useTx();
-  const [wd, setWd] = useState(50);
-  const [slip, setSlip] = useState("0.5");
+  const [wdText, setWdText] = useState("");
+  // The share to withdraw, in whole percent of the position: typed, or set by 25%, 50%, 75% or Max.
+  const wd = Math.max(0, Math.min(100, Math.floor(Number(wdText) || 0)));
+  const sl = useSlippage();
+  const slip = sl.text;
   const [receive, setReceive] = useState<Receive>("ETH");
   const p = positions.data?.get(view.id) ?? null;
   const a = account.data;
@@ -98,15 +102,15 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
       </>
     );
 
-  const bps = slippageBps(slip) ?? 50;
+  const bps = sl.bps;
   const shares = wd === 100 ? a.shares : (a.shares * BigInt(wd)) / 100n;
   const assets = strategyAssets(s, m.sqrtPool);
-  const est = estimateExit(s, a, assets, m.price, shares, m.staleness > ROYALTY_GRACE_AGE);
+  // Nothing to estimate until an amount is chosen: the review rows appear with it.
+  const est = wd > 0 ? estimateExit(s, a, assets, m.price, shares, m.staleness > ROYALTY_GRACE_AGE) : null;
   const min0 = est ? minusBps(est.payout0, bps) : null;
   const min1 = est ? minusBps(est.payout1, bps) : null;
   const busy = pendingKind !== null;
   const prev = est && min0 !== null && min1 !== null ? withdrawPreview(est, min0, min1) : null;
-  const behind = p.have <= p.hold;
   const single = receive !== "Both";
   const toUsdc = receive === "USDC";
 
@@ -185,13 +189,14 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
   if (single && est) {
     if (!m.hasOracle) notice = "One-token withdrawals need the price feed. Choose Both to withdraw now.";
     else if (zapFailure) notice = "The pools can't swap that much at a fair price. Withdraw less, or choose Both.";
-    else if (costly) notice = `Swapping this much costs about ${fmtPct(zq!.cost * 100)}%, more than your price protection of ${slip}%. Withdraw less, raise price protection, or choose Both.`;
+    else if (costly) notice = `Swapping this much costs about ${fmtPct(zq!.cost * 100)}%, more than your max slippage of ${slip}%. Withdraw less, raise max slippage, or choose Both.`;
     else if (!zq && pools.isFetched && !pools.data) notice = "Can't read the pools right now. Try again in a moment, or choose Both.";
   }
 
   let cta;
   if (wrongChain) cta = switchBtn;
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
+  else if (wd === 0) cta = <button className="btn primary block" disabled>Enter an amount</button>;
   else if (!single) cta = <button className="btn primary block" disabled={!prev} onClick={() => void withdrawBoth()}>{`Withdraw ${wd}%`}</button>;
   else if (!zq) cta = <button className="btn primary block" disabled>{est && m.hasOracle && pools.isLoading ? "Reading the pools…" : `Withdraw ${wd}%`}</button>;
   else cta = <button className="btn primary block" disabled={costly} onClick={() => void withdrawOne()}>{`Withdraw ${wd}%`}</button>;
@@ -199,20 +204,17 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
   return (
     <>
       {tabs}
-      <PriceProtection slip={slip} setSlip={setSlip} />
-      <div className="field">
-        <label htmlFor="wd">
-          How much of your position: {wd}%
-        </label>
-        <input type="range" id="wd" min={1} max={100} value={wd} onChange={(e) => setWd(+e.target.value)} />
-        <div className="shares">
-          {[25, 50, 75, 100].map((v) => (
-            <button key={v} onClick={() => setWd(v)} aria-pressed={wd === v}>
-              {v}%
-            </button>
-          ))}
-        </div>
-      </div>
+      <SlippageSettings />
+      <TokenBox
+        id="wd"
+        label="You withdraw"
+        unit="% of your position"
+        value={wdText}
+        onChange={(v) => setWdText(Number(v) > 100 ? "100" : v.replace(/\..*/, ""))}
+        usd={wd > 0 ? usd((p.have * wd) / 100, 2) : null}
+        balance={`${usd(p.have, 2)} position`}
+        onPct={(pct) => setWdText(String(pct))}
+      />
       <div className="field" role="group" aria-labelledby="receive-in">
         <span className="lbl" id="receive-in">Receive in</span>
         <div className="shares">
@@ -227,7 +229,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
         <div className="sumrows">
           <div className="sumrow"><span>You receive</span><span className="tokpair">{ETH_ICON} <M>{`${prev.eth.toFixed(4)} ETH`}</M></span></div>
           <div className="sumrow"><span></span><span className="tokpair">{USDC_ICON} <M>{`${prev.usdc.toFixed(2)} USDC`}</M></span></div>
-          <div className="sumrow"><span>At least, with price protection</span><span><M>{`${prev.minEth.toFixed(4)} ETH + ${prev.minUsdc.toFixed(2)} USDC`}</M></span></div>
+          <div className="sumrow"><span>At least, with max slippage</span><span><M>{`${prev.minEth.toFixed(4)} ETH + ${prev.minUsdc.toFixed(2)} USDC`}</M></span></div>
           <div className="sumrow"><span>Worth about</span><span><M>{usd(prev.worth)}</M></span></div>
           <div className="sumrow"><span>Creator&apos;s cut</span><span><M>{usd(prev.cut, 2)}</M></span></div>
         </div>
@@ -235,7 +237,7 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
       {single && zq && prev ? (
         <div className="sumrows">
           <div className="sumrow"><span>You receive about</span><span className="tokpair">{toUsdc ? USDC_ICON : ETH_ICON} <M>{`${fmtOut(zq.out)} ${unit}`}</M></span></div>
-          <div className="sumrow"><span>At least, with price protection</span><span><M>{`${fmtOut(Number(zq.minOut))} ${unit}`}</M></span></div>
+          <div className="sumrow"><span>At least, with max slippage</span><span><M>{`${fmtOut(Number(zq.minOut))} ${unit}`}</M></span></div>
           <div className="sumrow"><span>Cost of swapping</span><span><M>{`about ${fmtPct(zq.cost * 100)}%`}</M></span></div>
           <div className="sumrow"><span>Creator&apos;s cut</span><span><M>{usd(prev.cut, 2)}</M></span></div>
         </div>
@@ -244,11 +246,6 @@ function WithdrawTab({ view, tabs, stale }: { view: StrategyView; tabs: React.Re
         <p className="msg" role="alert" style={{ marginBottom: "var(--s2)" }}>{notice}</p>
       ) : null}
       {cta}
-      <p className="note" style={{ marginTop: "var(--s1)" }}>
-        {behind ? "Behind holding: no creator cut." : `Creator cut: ${view.strategy.config.royaltyE6 / 10_000}% of your gain.`}
-        {single ? ` Your ${toUsdc ? "ETH is swapped to USDC" : "USDC is swapped to ETH"} on the way out.` : ""}
-        {stale ? " Works even with a stale feed." : ""}
-      </p>
     </>
   );
 }

@@ -164,7 +164,7 @@ export function BadgeShelf({ earned, sources }: { earned: BadgeId[]; sources?: M
                   {sources.get(b.id)!.slice(0, 3).map((s, i) => (
                     <span key={s.id}>
                       {i ? ", " : ""}
-                      <Link className="link" href={`/strategy/${s.id}`}>#{s.id}</Link>
+                      <Link className="link" href={`/strategies/${s.id}`}>#{s.id}</Link>
                     </span>
                   ))}
                 </div>

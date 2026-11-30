@@ -4,11 +4,12 @@ import { displayName } from "@/lib/stats";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useWidth } from "@/lib/use-width";
 import { erc20Abi, formatEther, formatUnits, parseEventLogs } from "viem";
 import { useConnect, useSwitchChain } from "wagmi";
 import { useHydrated, useWallet } from "@/lib/wallet";
 import { vaultAbi, zapperAbi } from "@poolsmith/abi";
-import { Hallmark, StageCanvas } from "../art";
+import { Hallmark, PieceSprite, StageCanvas } from "../art";
 import { RangePicker } from "../RangePicker";
 import { M } from "../ui";
 import { replayWeekLabel, useStale } from "../Shell";
@@ -17,7 +18,7 @@ import { fmtPct } from "@/lib/format";
 import { configTuple, hallmarkOf } from "@/lib/hallmark";
 import { useRegistry, useBalances, useDeployment, useEthUsd, useFirstWithHallmark, useMarket, useReplay, useUsdcAllowance, useWorld, useZapPools, useZapperAllowance } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
-import { parseEth, parseUsdc } from "@/lib/amounts";
+import { inputAmount, parseEth, parseUsdc } from "@/lib/amounts";
 import { ZERO_ADDRESS } from "@/lib/zap-auth";
 import { editForm, formFromConfig, parseForm, PRESETS, type PresetKey, type RuleKey } from "@/lib/rules-form";
 import { GAS_RESERVE_WEI } from "@/lib/position";
@@ -27,15 +28,14 @@ import { bandLabel } from "@/lib/range";
 import { STEPS, floorToStep, frequencyToStep, setBandTicks, setFloorStep, setFrequencyStep } from "@/lib/plain-controls";
 import { useTx } from "@/lib/tx-provider";
 import { splitSeed } from "@/lib/forge-seed";
-import { slippageBps } from "@/lib/slippage";
-import { PriceProtection, TokenField, type PayToken } from "./panel-parts";
+import { useSlippage } from "@/lib/slippage-setting";
+import { SlippageSettings, TokenBox, type PayToken } from "./panel-parts";
 import { EXPLAIN } from "@/lib/explain";
 
 /**
  * The first deposit the form suggests: the prototype's starting amount, small enough for a test wallet. A suggestion, not
  * a rule. The creator pays in one token; part of it is swapped first so the strategy starts with ETH and USDC of equal value.
  */
-const SUGGESTED_SEED = { ETH: "0.002", USDC: "4" };
 
 const FIELDS: { items: { k: RuleKey; label: string; unit: string }[] }[] = [
   {
@@ -124,8 +124,11 @@ function Inner() {
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
   const [token, setToken] = useState<PayToken>("ETH");
-  const [seedText, setSeedText] = useState(SUGGESTED_SEED.ETH);
-  const [slip, setSlip] = useState("0.5");
+  const [seedText, setSeedText] = useState("");
+  const leftRef = useRef<HTMLFieldSetElement>(null);
+  const leftW = useWidth(leftRef);
+  const sl = useSlippage();
+  const slip = sl.text;
   // What the swap returned, once it has happened: the two amounts the forge will take.
   const [swapped, setSwapped] = useState<{ eth: bigint; usdc: bigint } | null>(null);
   const [swapNote, setSwapNote] = useState<string | null>(null);
@@ -169,7 +172,7 @@ function Inner() {
   const amountOk = amountIn !== null && amountIn > 0n;
   const balance = isUsdc ? bal.usdc : bal.eth;
   const tooMuch = isConnected && amountOk && balance !== undefined && amountIn! > balance;
-  const bps = slippageBps(slip) ?? 50;
+  const bps = sl.bps;
   const split = useMemo(
     () => (amountOk && market.data ? splitSeed({ mode: isUsdc ? "usdc" : "eth", amountIn: amountIn!, price: market.data.price, outside: pools.data?.outside ?? null, slipBps: bps }) : null),
     [amountOk, amountIn, isUsdc, market.data, pools.data, bps],
@@ -177,7 +180,7 @@ function Inner() {
   const nameOk = name.trim().length > 0;
   const total = amountOk ? (isUsdc ? Number(formatUnits(amountIn!, 6)) : Number(formatEther(amountIn!)) * ethUsd) : 0;
   // An ETH amount needs the price, which only exists in the browser, so the server and the first client render show a dash.
-  const totalText = !amountOk ? usd(0, 2) : isUsdc || (hydrated && ethUsd > 0) ? usd(total, 2) : "—";
+  const totalText = !amountOk ? usd(0, 2) : isUsdc || (hydrated && ethUsd > 0) ? usd(total, 2) : "Reading the price";
   const fieldNames: Record<RuleKey, string> = { w: "band", t: "moves back when", wait: "wait between moves", max: "moves per day", floor: "safety share", keeper: "gas budget", fee: "creator's cut" };
   const badRules = (Object.keys(parsed.errors) as RuleKey[]).map((k) => fieldNames[k]);
   const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : !amountOk ? `Enter ${isUsdc ? "a USDC" : "an ETH"} amount.` : tooMuch ? "Lower the deposit to what your wallet holds." : !swapped && !split ? (pools.isFetched ? "The pool can't swap that much at a fair price." : "Reading the pool.") : null;
@@ -203,7 +206,7 @@ function Inner() {
       calls: swapNeedsApprove ? [approveZapper, swapCall] : [swapCall],
       pending: swapNeedsApprove ? "Approving USDC and swapping." : "Swapping.",
       ok: "Swapped. Now forge.",
-      fail: "The swap failed, likely because the price moved past your price protection.",
+      fail: "The swap failed, likely because the price moved past your max slippage.",
     });
     if (!result) return;
     // What the swap really returned and used is in this transaction's own event.
@@ -254,21 +257,23 @@ function Inner() {
     setName("");
     setNameTouched(false);
     setToken("ETH");
-    setSeedText(SUGGESTED_SEED.ETH);
+    setSeedText("");
     setSwapped(null);
     setForm(formFromConfig(PRESETS.balanced.config));
-    router.replace("/create");
+    router.replace("/forge");
   };
 
-  const maxAmount = () => {
+  // A share of the balance; in ETH, the gas reserve stays behind so the forge can still be paid for.
+  const pctAmount = (pct: number) => {
     if (balance === undefined) return;
-    if (isUsdc) return setSeedText(formatUnits(balance, 6));
-    setSeedText(trim(Number(formatEther(balance > GAS_RESERVE_WEI ? balance - GAS_RESERVE_WEI : 0n))));
+    const spendable = isUsdc ? balance : balance > GAS_RESERVE_WEI ? balance - GAS_RESERVE_WEI : 0n;
+    const part = (spendable * BigInt(pct)) / 100n;
+    setSeedText(inputAmount(part, isUsdc ? 6 : 18));
   };
 
   const pickToken = (t: PayToken) => {
     setToken(t);
-    setSeedText(SUGGESTED_SEED[t]);
+    setSeedText("");
   };
 
   // Once forged, the new strategy's label carries its id, and a copy says so.
@@ -287,6 +292,8 @@ function Inner() {
   else if (!isConnected) cta = <button className="btn primary block" onClick={() => connect({ connector: connectors[0] })}>Connect wallet</button>;
   else if (wrongChain) cta = <button className="btn primary block" onClick={() => switchChain({ chainId: defaultChainId })}>Switch to {chainById(defaultChainId)?.name}</button>;
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
+  else if (!swapped && !amountOk) cta = <button className="btn primary block" disabled>Enter an amount</button>;
+  else if (!swapped && tooMuch) cta = <button className="btn primary block" disabled>{`Insufficient ${token} balance`}</button>;
   else if (!swapped) cta = <button className="btn primary block" disabled={!!reason || waiting} onClick={() => void doSwap()}>Swap and continue</button>;
   else cta = <button className="btn primary block" disabled={!parsed.rules || !nameOk || waiting} onClick={() => void doCreate()}>{parent ? "Forge new version" : "Forge"}</button>;
 
@@ -299,13 +306,25 @@ function Inner() {
     : [];
 
   return (
-    <main id="main">
+    <main id="main" className={created ? undefined : "hasbar"}>
       <div className="wrap">
         <h1>Forge a strategy</h1>
+        {/* On a phone the preview sits far below the controls, so a compact copy stays at the top while you adjust. */}
+        {!created && piece && hallmark ? (
+          <div className="forgepeek m-only" aria-hidden="true">
+            <Hallmark seed={hallmark} size={30} />
+            <PieceSprite piece={piece} />
+            <div className="pk">
+              <div>{summary[0]}</div>
+              <div className="muted">{summary.slice(1).join(" · ")}</div>
+            </div>
+          </div>
+        ) : null}
         <div className="build forge" style={{ marginTop: "var(--s4)" }}>
-          <fieldset className={`forgeleft${locked ? " locked" : ""}`} disabled={locked}>
+          <fieldset ref={leftRef} className={`forgeleft${locked ? " locked" : ""}`} disabled={locked}>
             {hydrated && replay.data && ethUsd > 0 ? (
               <RangePicker
+                width={leftW ? Math.min(628, leftW) : 628}
                 prices={prices}
                 times={replay.data.data.times}
                 today={ethUsd}
@@ -366,7 +385,7 @@ function Inner() {
                   </div>
                 </div>
                 <p style={{ display: "flex", gap: "var(--s3)", alignItems: "center" }}>
-                  {created.id !== null ? <Link className="btn primary" href={`/strategy/${created.id}`}>View strategy</Link> : <Link className="btn primary" href="/">See strategies</Link>}
+                  {created.id !== null ? <Link className="btn primary" href={`/strategies/${created.id}`}>View strategy</Link> : <Link className="btn primary" href="/">See strategies</Link>}
                   <button className="link" onClick={reset}>Forge another</button>
                 </p>
               </div>
@@ -377,31 +396,32 @@ function Inner() {
                   <Field id="nm" label="Name" value={name} onChange={(v) => { setName(v); }} onBlur={() => setNameTouched(true)} unit="" text placeholder="For example Tight ETH" err={nameTouched && !nameOk ? "Name your strategy." : undefined} />
                 </div>
                 <div style={{ marginTop: "var(--s2)" }}>
-                  <PriceProtection slip={slip} setSlip={setSlip} />
+                  <SlippageSettings />
                 </div>
-                <TokenField
+                <TokenBox
                   id="seed"
+                  label="You put in"
                   token={token}
                   onToken={pickToken}
                   value={seedText}
                   onChange={setSeedText}
                   bad={tooMuch}
                   describedBy={tooMuch ? "seed-msg" : undefined}
-                  balance={isConnected ? (balance === undefined ? "…" : isUsdc ? num(Number(formatUnits(balance, 6)), 2) : Number(formatEther(balance)).toFixed(4)) : null}
-                  onMax={maxAmount}
-                  maxDisabled={balance === undefined || !!swapped}
+                  usd={amountOk && (isUsdc || (hydrated && ethUsd > 0)) ? usd(total, 2) : null}
+                  balance={isConnected ? (balance === undefined ? "…" : `${isUsdc ? num(Number(formatUnits(balance, 6)), 2) : Number(formatEther(balance)).toFixed(4)} ${token}`) : null}
+                  onPct={isConnected && balance !== undefined && !swapped ? pctAmount : undefined}
                   locked={!!swapped}
                 />
                 {swapNote ? <p className="msg" role="alert" style={{ marginTop: "var(--s1)" }}>{swapNote}</p> : null}
                 {tooMuch ? <p className="msg" id="seed-msg" aria-live="polite" style={{ marginTop: "var(--s1)" }}>More {token} than your wallet holds.</p> : null}
-                <div className="sumrows">
+                {amountOk || swapped ? <div className="sumrows">
                   {swapped ? (
                     <div className="sumrow"><span>You forge with</span><span><M>{`${trim(Number(formatEther(swapped.eth)))} ETH + ${num(Number(formatUnits(swapped.usdc, 6)), 2)} USDC`}</M></span></div>
                   ) : hydrated && split ? (
                     <div className="sumrow"><span>You forge with about</span><span><M>{`${trim(split.eth / 1e18)} ETH + ${num(split.usdc / 1e6, 2)} USDC`}</M></span></div>
                   ) : null}
                   <div className="sumrow total"><span>Total you put in</span><span><M>{totalText}</M></span></div>
-                </div>
+                </div> : null}
                 <ul className="forgesum">
                   {summary.map((x) => <li key={x}>{x}</li>)}
                   <li className="hm">
@@ -409,7 +429,7 @@ function Inner() {
                     <span>{dup ? `Same rules as ${reg.label(dup)}. Yours will be marked a copy.` : parent ? `New version of ${reg.label(parent)}.` : "First to register these rules."}</span>
                   </li>
                 </ul>
-                <p className="note" style={{ margin: "var(--s2) 0 var(--s1)" }}>Can&apos;t be changed after forging.</p>
+                <p style={{ margin: "var(--s2) 0 var(--s1)" }}>Can&apos;t be changed after forging.</p>
                 {isConnected && !wrongChain && !stale ? (
                   <p className="steps2">
                     <span aria-current={swapped ? undefined : "step"}>1. Swap</span>
@@ -427,6 +447,11 @@ function Inner() {
             )}
           </aside>
         </div>
+        {!created ? (
+          <div className="phonebar m-only">
+            <a className="btn primary" href="#nm" onClick={(e) => { e.preventDefault(); document.getElementById("nm")?.scrollIntoView({ behavior: "smooth", block: "center" }); document.getElementById("nm")?.focus({ preventScroll: true }); }}>Name and forge</a>
+          </div>
+        ) : null}
       </div>
     </main>
   );

@@ -4,7 +4,7 @@ import { heatMap, pieceBuf, type PieceRules } from "./pieces.ts";
 const { STONE_DARK: STD, STONE: STN, STONE_LIGHT: STL, STEEL, BONE, IRON, WOOD, WOOD_DARK: WOD, EMBER: EMB, FIRE, FLAME, HOT, SKIN, WATER } = C;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export type StageKind = "home" | "bench" | "rack";
+export type StageKind = "home" | "phone" | "bench" | "rack";
 
 type Layout = {
   W: number;
@@ -19,6 +19,8 @@ type Layout = {
 
 const LAYOUTS: Record<StageKind, Layout> = {
   home: { W: 138, H: 82, gy: 80, forge: { x: 2, w: 44, bed: 24 }, smith: 62, anvil: { x: 80, w: 30 }, barrel: 116, fl: 24 },
+  // The home scene cut down for a phone: the same forge, smith, anvil and barrel, with a lower hearth and chimney.
+  phone: { W: 138, H: 54, gy: 52, forge: { x: 2, w: 40, bed: 14 }, smith: 58, anvil: { x: 78, w: 30 }, barrel: 116, fl: 14 },
   bench: { W: 124, H: 80, gy: 78, forge: { x: 2, w: 34, bed: 22 }, smith: 54, anvil: { x: 68, w: 28 }, barrel: 102, fl: 20 },
   rack: { W: 100, H: 50, gy: 48 },
 };
@@ -111,7 +113,8 @@ export class Stage {
     this.kind = kind;
     this.L = LAYOUTS[kind];
     this.reduced = reduced;
-    this.cv = document.createElement("canvas");
+    // No canvas on the server: a share image only reads the buffer (see `stageFrame`).
+    this.cv = (typeof document === "undefined" ? null : document.createElement("canvas")) as HTMLCanvasElement;
     this.b = new Buf(this.L.W, this.L.H);
     this.draw(performance.now());
   }
@@ -216,7 +219,7 @@ export class Stage {
         b.rect(x - 1, 15, 4, 1, 1);
       });
       smithSprite(b, 76, gy, 0, 1);
-      paintBuf(this.cv, b);
+      if (this.cv) paintBuf(this.cv, b);
       return;
     }
     const forge = L.forge!;
@@ -293,7 +296,7 @@ export class Stage {
         b.set(p.x + 1, p.y + 1, c2);
       }
     });
-    paintBuf(this.cv, b);
+    if (this.cv) paintBuf(this.cv, b);
   }
 
   private drawPiece(b: Buf, now: number, cx: number, y0: number) {
@@ -305,7 +308,7 @@ export class Stage {
     const hor = rotateBuf(up);
     const q = this.q;
     if (!q) {
-      b.blit(hor, Math.round(cx - hor.w / 2), y0 - 9, { rc: heatMap(this.finishId ? 0 : Math.max(this.heat, this.kind === "home" ? 0.45 : 0.25)) });
+      b.blit(hor, Math.round(cx - hor.w / 2), y0 - 9, { rc: heatMap(this.finishId ? 0 : Math.max(this.heat, this.kind === "home" || this.kind === "phone" ? 0.45 : 0.25)) });
       return;
     }
     const t = now - q.t0;
@@ -348,6 +351,14 @@ export class Stage {
 }
 
 /** The tiny hammering smith used in the pending toast; `frame` is 0 or 1. */
+/** One still frame of a stage, with an optional piece on the anvil: the forge for share images, drawn without a canvas. */
+export function stageFrame(kind: StageKind, piece: PieceRules | null): Buf {
+  const st = new Stage(kind, true);
+  st.piece = piece;
+  st.draw(1000);
+  return st.b;
+}
+
 export function miniSmith(frame: number): Buf {
   const b = new Buf(18, 16);
   b.rect(0, 15, 18, 1, 4);

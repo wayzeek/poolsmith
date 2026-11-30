@@ -6,20 +6,20 @@ import { useConfig } from "wagmi";
 import { signTypedData } from "wagmi/actions";
 import { useWallet } from "@/lib/wallet";
 import { M } from "../ui";
-import { AUDIT, num, trim, usd } from "@/lib/copy";
+import { num, trim, usd } from "@/lib/copy";
 import { useBalances, useCanBatch, useDeployment, useEthUsd, useMarket, useZapPools, useZapperAllowance } from "@/lib/hooks";
-import { parseEth, parseUsdc } from "@/lib/amounts";
+import { inputAmount, parseEth, parseUsdc } from "@/lib/amounts";
 import { GAS_RESERVE_WEI } from "@/lib/position";
-import { slippageBps } from "@/lib/slippage";
+import { useSlippage } from "@/lib/slippage-setting";
 import { useTx } from "@/lib/tx-provider";
 import { fmtPct } from "@/lib/format";
 import { DEPOSIT_AUTH_TYPES, authDomain, depositAuth, newNonce } from "@/lib/zap-auth";
 import { isQuote, quoteZap } from "@/lib/zap";
 import type { StrategyView } from "@/lib/stats";
-import { PriceProtection, PushedNote, TokenField, usePrimary, zapperCallAbi, type PayToken } from "./panel-parts";
+import { SlippageSettings, PushedNote, TokenBox, usePrimary, zapperCallAbi, type PayToken } from "./panel-parts";
 
-// Small, because the outside pool on the testnet holds about 20 USDC: a bigger swap would move its price a lot.
-const DEFAULTS = { usdc: "4", eth: "0.002" };
+// Empty until the depositor types an amount: a prefilled size would be a guess about their money.
+const DEFAULTS = { usdc: "", eth: "" };
 
 /**
  * The deposit form: one amount in ETH or USDC. The typed amount is the most that is ever spent: part of it is swapped into the strategy's
@@ -40,7 +40,8 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
   const batch = useCanBatch();
   const { run, pendingKind } = useTx();
   const [amounts, setAmounts] = useState(DEFAULTS);
-  const [slip, setSlip] = useState("0.5");
+  const sl = useSlippage();
+  const slip = sl.text;
 
   const [token, setToken] = useState<PayToken>("ETH");
   const mode = token === "USDC" ? "usdc" : "eth";
@@ -48,7 +49,7 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
   const text = amounts[mode];
   const setText = (v: string) => setAmounts((a) => ({ ...a, [mode]: v }));
   const m = market.data;
-  const bps = slippageBps(slip) ?? 50;
+  const bps = sl.bps;
   const amountIn = isUsdc ? parseUsdc(text) : parseEth(text);
   const hasAmount = amountIn !== null && amountIn > 0n;
   const balance = isUsdc ? bal.usdc : bal.eth;
@@ -112,7 +113,7 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
       },
       pending: needApprove ? "Approving USDC, swapping and depositing." : "Swapping and depositing.",
       ok: `Deposited about ${money}.`,
-      fail: "Deposit failed, likely because the price moved past your price protection.",
+      fail: "Deposit failed, likely because the price moved past your max slippage.",
     });
   };
 
@@ -123,7 +124,7 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
   if (!isConnected) cta = connectBtn;
   else if (wrongChain) cta = switchBtn;
   else if (!hasAmount) cta = <button className="btn primary block" disabled>Enter an amount</button>;
-  else if (tooMuch) cta = <button className="btn primary block" disabled>Not enough {isUsdc ? "USDC" : "ETH"}</button>;
+  else if (tooMuch) cta = <button className="btn primary block" disabled>Insufficient {isUsdc ? "USDC" : "ETH"} balance</button>;
   else if (failure === "no-mix") cta = <button className="btn primary block" disabled>Can&apos;t match this strategy&apos;s mix</button>;
   else if (!quote) cta = <button className="btn primary block" disabled>{failure ? "Deposit" : "Reading the pools…"}</button>;
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
@@ -143,37 +144,42 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
       )
     ) : null;
 
-  const maxAmount = () => {
+  // A share of the balance; in ETH, the gas reserve stays behind so the deposit can still be paid for.
+  const pctAmount = (pct: number) => {
     if (balance === undefined) return;
-    if (isUsdc) return setText(formatUnits(balance, 6));
-    const spare = balance > GAS_RESERVE_WEI ? balance - GAS_RESERVE_WEI : 0n;
-    setText(trim(Number(formatEther(spare))));
+    const spendable = isUsdc ? balance : balance > GAS_RESERVE_WEI ? balance - GAS_RESERVE_WEI : 0n;
+    const part = (spendable * BigInt(pct)) / 100n;
+    setText(inputAmount(part, isUsdc ? 6 : 18));
   };
+  const typedUsd = hasAmount ? (isUsdc ? Number(amountIn) / 1e6 : Number(formatEther(amountIn!)) * (usdPrice ?? 0)) : null;
 
   return (
     <>
       {tabs}
-      <PriceProtection slip={slip} setSlip={setSlip} />
-      <TokenField
+      <SlippageSettings />
+      <TokenBox
         id="single"
+        label="You deposit"
         token={token}
         onToken={setToken}
         value={text}
         onChange={setText}
         bad={tooMuch}
-        balance={isConnected ? (balance === undefined ? "…" : isUsdc ? num(Number(formatUnits(balance, 6)), 2) : Number(formatEther(balance)).toFixed(4)) : null}
-        onMax={maxAmount}
-        maxDisabled={balance === undefined}
+        usd={typedUsd !== null && (isUsdc || usdPrice) ? usd(typedUsd, 2) : null}
+        balance={isConnected ? (balance === undefined ? "…" : `${isUsdc ? num(Number(formatUnits(balance, 6)), 2) : Number(formatEther(balance)).toFixed(4)} ${token}`) : null}
+        onPct={isConnected && balance !== undefined ? pctAmount : undefined}
       />
       {quote ? (
         <div className="sumrows">
           <div className="sumrow"><span>You pay at most</span><span><M>{typed}</M></span></div>
           <div className="sumrow"><span>You deposit about</span><span><M>{`${ethText} ETH + ${usdcText} USDC`}</M></span></div>
-          <div className="sumrow"><span>At least, with price protection</span><span><M>{`${trim(Number(quote.minEth) / 1e18)} ETH + ${num(Number(quote.minUsdc) / 1e6, 2)} USDC`}</M></span></div>
+          <div className="sumrow"><span>At least, with max slippage</span><span><M>{`${trim(Number(quote.minEth) / 1e18)} ETH + ${num(Number(quote.minUsdc) / 1e6, 2)} USDC`}</M></span></div>
           <div className="sumrow"><span>Cost of swapping</span><span><M>{`about ${fmtPct(quote.cost * 100)}%`}</M></span></div>
           <div className="sumrow total"><span>Total you put in</span><span><M>{usd(isUsdc ? Number(amountIn) / 1e6 : Number(formatEther(amountIn!)) * (usdPrice ?? 0))}</M></span></div>
         </div>
-      ) : null}
+      ) : (
+        <div style={{ height: "var(--s3)" }} />
+      )}
       {hasAmount && !quote && !failure && pools.isFetched && !pools.data ? (
         <p className="msg" role="alert" style={{ marginBottom: "var(--s2)" }}>Can&apos;t read the pools right now. Try again in a moment.</p>
       ) : null}
@@ -182,7 +188,7 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
       ) : null}
       {costly ? (
         <p className="msg" role="alert" style={{ marginBottom: "var(--s2)" }}>
-          Swapping this much costs about {fmtPct(quote!.cost * 100)}%, more than your price protection of {slip}%. Deposit less or raise price protection.
+          Swapping this much costs about {fmtPct(quote!.cost * 100)}%, more than your max slippage of {slip}%. Deposit less or raise max slippage.
         </p>
       ) : null}
       {tooMuch ? (
@@ -193,9 +199,6 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
       <PushedNote gap={pushed ? m?.poolGap : null} />
       {steps}
       {cta}
-      <p className="note" style={{ marginTop: "var(--s1)" }}>
-        Part of your {isUsdc ? "USDC is swapped to ETH" : "ETH is swapped to USDC"} first, through Poolsmith&apos;s pool where it can and a plain ETH/USDC pool for the rest. Anything left over comes back to you. Withdraw any time. {AUDIT}
-      </p>
     </>
   );
 }

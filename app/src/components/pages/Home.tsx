@@ -12,8 +12,8 @@ import { usd } from "@/lib/copy";
 import { sparkDomain } from "@/lib/results";
 import { useWorld } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
-import { daysText, rankedText } from "@/lib/live-words";
-import { displayName, rankedFrom, type StrategyView } from "@/lib/stats";
+import { daysText } from "@/lib/live-words";
+import { displayName, type StrategyView } from "@/lib/stats";
 
 type SortKey = "name" | "tvl" | "vs" | "live" | "cut";
 
@@ -99,7 +99,7 @@ export function Home() {
         title="No strategies yet"
         art
         action={
-          <Link className="btn primary" style={{ marginTop: "var(--s2)" }} href="/create">
+          <Link className="btn primary" style={{ marginTop: "var(--s2)" }} href="/forge">
             Forge a strategy
           </Link>
         }
@@ -108,7 +108,7 @@ export function Home() {
   else
     body = (
       <>
-        <table className="dense" style={{ marginTop: "var(--s3)" }}>
+        <table className="dense stack" style={{ marginTop: "var(--s3)" }}>
           <thead>
             <tr>
               {head("name", "Strategy")}
@@ -131,8 +131,8 @@ export function Home() {
                   onMouseLeave={() => leave(v)}
                   onFocus={() => setHot(v.id)}
                   onBlur={() => leave(v)}
-                  onClick={(e) => !(e.target as HTMLElement).closest("a,button") && router.push(`/strategy/${v.id}`)}>
-                  <td>
+                  onClick={(e) => !(e.target as HTMLElement).closest("a,button") && router.push(`/strategies/${v.id}`)}>
+                  <td className="cname">
                     <div className="cellflex" style={{ gap: "var(--s1)" }}>
                       <RowPiece view={v} slot={slot} />
                       <div>
@@ -142,10 +142,11 @@ export function Home() {
                   </td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>{record?.series ? <Spark strat={record.series.strat} hold={record.series.hold} putIn={record.series.putIn} domain={domain} name="since launch" /> : null}</td>
-                  <td className="r"><VsHolding record={record} pct={v.recordPct} note={rankedText(rankedFrom(v, now))} /></td>
+                  <td className="r ckey"><VsHolding record={record} pct={v.recordPct} /></td>
                   <td className="r"><M>{daysText(Math.max(0, now - v.launchedAt))}</M></td>
                   <td className="r"><M>{usd(v.tvl)}</M></td>
                   <td className="r"><M>{`${c.royaltyE6 / 10_000}%`}</M></td>
+                  <td className="mfacts">{`${daysText(Math.max(0, now - v.launchedAt))} live · ${usd(v.tvl)} deposited · ${c.royaltyE6 / 10_000}% cut`}</td>
                 </tr>
               );
             })}
@@ -164,7 +165,8 @@ export function Home() {
           </div>
           <div>
             <button className="stagebtn" onClick={() => setStrike((n) => n + 1)} aria-label="Strike the anvil">
-              <StageCanvas kind="home" piece={heroPiece} scale={4} stale={stale} strike={strike} />
+              <span className="hide-m"><StageCanvas kind="home" piece={heroPiece} scale={4} stale={stale} strike={strike} /></span>
+              <span className="m-only"><StageCanvas kind="phone" piece={heroPiece} scale={2} stale={stale} strike={strike} /></span>
             </button>
           </div>
         </div>

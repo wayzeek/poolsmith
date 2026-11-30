@@ -2,7 +2,6 @@
 
 export const CUT_RULE =
   "The creator takes their cut of your gain over holding, only when you withdraw ahead, and only after any earlier shortfall is made back. Behind holding, you pay nothing.";
-export const AUDIT = "Poolsmith's contracts are tested but not audited.";
 
 export const usd = (n: number, d = 0) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 export const num = (n: number, d = 0) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });

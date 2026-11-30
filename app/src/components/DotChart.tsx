@@ -1,7 +1,8 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { usd as usdFmt } from "@/lib/copy";
-import { bandModel, chartModel, lineCells, PITCH, placeLabels, resample, spreadLabels } from "@/lib/dots";
+import { bandModel, chartModel, lineCells, PITCH, placeLabels, spreadLabels } from "@/lib/dots";
 
 const GREY = "#8b8d99"; // holding dots: #b9bac2 darkened for contrast
 
@@ -105,54 +106,114 @@ export function BandDiagram({ w, t, price, width = 480, halfWidth }: { w: number
   );
 }
 
+export type BandSpan = { from: number; low: number; high: number };
+
+/** A round step for about `n` price ticks across `range` dollars: 1, 2, 2.5 or 5 times a power of ten. */
+function niceStep(range: number, n: number): number {
+  const raw = range / n;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? 10 * p;
+}
+
 /**
- * The band on last week's price, on one scale: the replayed hourly path, scaled to end exactly at today's price, with the
- * band as two dotted lines across the whole width and light dots between them. A picture, not a control.
+ * The band over the strategy's life on real axes: ETH's price as a dot line, the band as two dotted edges with light
+ * dots between them, stepping where the band moved, each move marked in blue on the price line, and today's price as
+ * the blue end dot. Prices on the left axis, dates along the bottom.
  */
-export function BandPicture({ prices, today, halfWidth, width = 520, height = 150 }: { prices: number[]; today: number; halfWidth: number; width?: number; height?: number }) {
-  // Room for the widest right-hand label, "Today $2,376" in 12px mono, plus its offset.
-  const margin = 128;
-  const cols = Math.floor((width - margin) / PITCH);
-  const rows = Math.floor(height / PITCH);
-  const end = prices[prices.length - 1];
-  const scaled = end > 0 ? prices.map((p) => (p * today) / end) : prices;
-  const px = resample(scaled, cols);
-  const lowP = today * Math.pow(1.0001, -halfWidth);
-  const highP = today * Math.pow(1.0001, halfWidth);
-  const all = [...px, lowP, highP];
-  const min = Math.min(...all);
-  const max = Math.max(...all);
-  const pad = (max - min) * 0.08 || 1;
-  const rowOf = (v: number) => Math.max(0, Math.min(rows - 1, Math.round(((max + pad - v) / (max - min + 2 * pad)) * (rows - 1))));
-  const rh = rowOf(highP);
-  const rl = rowOf(lowP);
-  const dot = (c: number, r: number, rad: number, key: string, fill = "var(--ink)", op = 1) => <circle key={key} cx={c * PITCH + PITCH / 2} cy={r * PITCH + PITCH / 2} r={rad} fill={fill} fillOpacity={op} />;
-  const shade = [];
-  for (let c = 0; c < cols; c++) for (let r = rh + 1; r < rl; r++) shade.push(dot(c, r, 0.7, `s${c}-${r}`, "var(--ink)", 0.16));
-  const line = [];
-  for (let c = 0; c < cols; c++) line.push(dot(c, rh, 1.4, `h${c}`, "var(--ink)", 0.9), dot(c, rl, 1.4, `l${c}`, "var(--ink)", 0.9));
-  const path = lineCells(px.map(rowOf)).map((d, i) => dot(d.col, d.row, 1.6, `p${i}`));
-  const tr = rowOf(today);
-  const labels = placeLabels(
+export function BandHistory({ prices, bands, moves, start, end, today, width = 628, height = 220, fmtDay, endLabel = "Now" }: {
+  /** Observed ETH prices, oldest first. */
+  prices: { time: number; price: number }[];
+  /** The band from each time on, oldest first. */
+  bands: BandSpan[];
+  /** Times the band moved. */
+  moves: number[];
+  start: number;
+  end: number;
+  today: number;
+  width?: number;
+  height?: number;
+  fmtDay: (unix: number) => string;
+  /** The last date label: "Now" for a live strategy, a date for a past example. */
+  endLabel?: string;
+}) {
+  // A phone-width chart keeps its plot wide by tightening the axis and using short labels on the right.
+  const narrow = width < 480;
+  const axisW = narrow ? 50 : 64;
+  const rightW = narrow ? 112 : 140;
+  const bottomH = 28;
+  const cols = Math.max(2, Math.floor((width - axisW - rightW) / PITCH));
+  const topH = 10;
+  const rows = Math.floor((height - bottomH - topH) / PITCH);
+  const span = Math.max(1, end - start);
+  const timeAt = (c: number) => start + (c / (cols - 1)) * span;
+  const colAt = (t: number) => Math.max(0, Math.min(cols - 1, Math.round(((t - start) / span) * (cols - 1))));
+  const pts = [...prices.filter((p) => p.time >= start && p.time <= end), { time: end, price: today }].sort((a, b) => a.time - b.time);
+  const priceAt = (t: number) => {
+    if (t <= pts[0].time) return pts[0].price;
+    for (let i = 1; i < pts.length; i++)
+      if (t <= pts[i].time) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        return a.price + ((t - a.time) / Math.max(1, b.time - a.time)) * (b.price - a.price);
+      }
+    return pts[pts.length - 1].price;
+  };
+  const bandAt = (t: number) => [...bands].reverse().find((b) => b.from <= t) ?? bands[0];
+  const px = Array.from({ length: cols }, (_, c) => priceAt(timeAt(c)));
+  const bs = Array.from({ length: cols }, (_, c) => bandAt(timeAt(c)));
+  const all = [...px, ...bs.flatMap((b) => [b.low, b.high])];
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
+  const step = niceStep(hi - lo || 1, 3);
+  const min = Math.floor(lo / step) * step;
+  const max = Math.ceil(hi / step) * step;
+  const rowOf = (v: number) => Math.max(0, Math.min(rows - 1, Math.round(((max - v) / (max - min || 1)) * (rows - 1))));
+  const x = (c: number) => axisW + c * PITCH + PITCH / 2;
+  const y = (r: number) => topH + r * PITCH + PITCH / 2;
+  const ticks: number[] = [];
+  for (let v = min; v <= max + step / 2; v += step) ticks.push(v);
+  const grid = ticks.flatMap((v) => Array.from({ length: Math.ceil(cols / 3) }, (_, i) => <circle key={`g${v}-${i}`} cx={x(i * 3)} cy={y(rowOf(v))} r={0.6} fill="var(--ink)" fillOpacity={0.22} />));
+  const shade: ReactNode[] = [];
+  const edges: ReactNode[] = [];
+  bs.forEach((b, c) => {
+    const rh = rowOf(b.high);
+    const rl = rowOf(b.low);
+    for (let r = rh + 1; r < rl; r++) shade.push(<circle key={`s${c}-${r}`} cx={x(c)} cy={y(r)} r={0.7} fill="var(--ink)" fillOpacity={0.14} />);
+    edges.push(<circle key={`h${c}`} cx={x(c)} cy={y(rh)} r={1.3} fill="var(--ink)" fillOpacity={0.75} />, <circle key={`l${c}`} cx={x(c)} cy={y(rl)} r={1.3} fill="var(--ink)" fillOpacity={0.75} />);
+  });
+  const line = lineCells(px.map(rowOf)).map((d, i) => <circle key={`p${i}`} cx={x(d.col)} cy={y(d.row)} r={1.6} fill="var(--ink)" />);
+  const marks = moves.filter((t) => t >= start && t <= end).map((t) => {
+    const c = colAt(t);
+    return <circle key={`m${t}`} cx={x(c)} cy={y(rowOf(px[c]))} r={3} fill="var(--accent)" />;
+  });
+  const last = bs[cols - 1];
+  const right = placeLabels(
     [
-      { y: rh * PITCH, text: usdp(highP), color: "var(--ink)", k: "h" },
-      { y: tr * PITCH, text: `Today ${usdp(today)}`, color: "var(--accent)", k: "t" },
-      { y: rl * PITCH, text: usdp(lowP), color: "var(--ink)", k: "l" },
+      { y: topH + rowOf(last.high) * PITCH, text: `${narrow ? "Top" : "Band top"} ${usdp(last.high)}`, color: "var(--muted)", k: "h" },
+      { y: topH + rowOf(today) * PITCH, text: `ETH ${usdp(today)}`, color: "var(--accent)", k: "t" },
+      { y: topH + rowOf(last.low) * PITCH, text: `${narrow ? "Bottom" : "Band bottom"} ${usdp(last.low)}`, color: "var(--muted)", k: "l" },
     ],
     16,
     8,
-    height - 6,
+    height - bottomH,
   );
+  const mid = start + span / 2;
   return (
-    <svg className="dots" width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Price band from ${usdp(lowP)} to ${usdp(highP)} around ETH at ${usdp(today)}`} style={{ maxWidth: width }}>
+    <svg className="dots" width="100%" viewBox={`0 0 ${width} ${height}`} style={{ maxWidth: width }} role="img" aria-label={`ETH price and the band from ${fmtDay(start)} to ${fmtDay(end)}; the band is now ${usdp(last.low)} to ${usdp(last.high)} with ETH at ${usdp(today)}`}>
+      {grid}
+      {ticks.map((v) => (
+        <text key={`t${v}`} className="nn" x={axisW - 10} y={y(rowOf(v)) + 4} fontSize={12} fill="var(--muted)" textAnchor="end">{usdp(v)}</text>
+      ))}
       {shade}
+      {edges}
       {line}
-      {path}
-      <circle cx={(cols - 1) * PITCH + PITCH / 2} cy={tr * PITCH + PITCH / 2} r={3.6} fill="var(--accent)" />
-      {labels.map((l) => (
-        <text key={l.k} className="nn" x={cols * PITCH + 10} y={l.y + 4} fontSize={12} fill={l.color}>
-          {l.text}
-        </text>
+      {marks}
+      <circle cx={x(cols - 1)} cy={y(rowOf(today))} r={3.6} fill="var(--accent)" />
+      {right.map((l) => (
+        <text key={l.k} className="nn" x={x(cols - 1) + 10} y={l.y + 4} fontSize={12} fill={l.color}>{l.text}</text>
+      ))}
+      {[start, mid, end].map((t, i) => (
+        <text key={`d${i}`} x={x(colAt(t))} y={height - 6} fontSize={12} fill="var(--muted)" textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"}>{i === 2 ? endLabel : fmtDay(t)}</text>
       ))}
     </svg>
   );

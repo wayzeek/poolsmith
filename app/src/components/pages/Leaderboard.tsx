@@ -47,13 +47,13 @@ export function Leaderboard() {
   else if (!views) body = <Loading what="leaderboard" />;
   else if (views.length === 0)
     body = (
-      <StateBlock title="Nothing to rank" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/create">Forge a strategy</Link>}>
+      <StateBlock title="Nothing to rank" art action={<Link className="btn quiet" style={{ marginTop: "var(--s2)" }} href="/forge">Forge a strategy</Link>}>
       </StateBlock>
     );
   else if (tab === "strategies")
     body = (
       <>
-        <table className="dense">
+        <table className="dense stack">
           <thead>
             <tr><th>Strategy</th><th>Creator</th><th title="Ranked once live a week and its band has moved.">Rank</th><th>Since launch</th><th className="r">vs just holding</th><th className="r">Live for</th><th className="r">Deposited</th><th className="r">Cut</th></tr>
           </thead>
@@ -61,17 +61,18 @@ export function Leaderboard() {
             {ranked.map(({ view: v, rank }) => {
               const record = records?.get(v.id);
               return (
-                <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategy/${v.id}`)}>
-                  <td><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
+                <tr key={v.id} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/strategies/${v.id}`)}>
+                  <td className="cname"><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>
                     {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{unrankedText(v, record, now)}</span>}
                   </td>
                   <td>{record?.series ? <Spark strat={record.series.strat} hold={record.series.hold} putIn={record.series.putIn} domain={domain} name="since launch" /> : null}</td>
-                  <td className="r"><VsHolding record={record} pct={v.recordPct} /></td>
+                  <td className="r ckey"><VsHolding record={record} pct={v.recordPct} /></td>
                   <td className="r"><M>{daysText(Math.max(0, now - v.launchedAt))}</M></td>
                   <td className="r"><M>{usd(v.tvl)}</M></td>
                   <td className="r"><M>{`${v.strategy.config.royaltyE6 / 10_000}%`}</M></td>
+                  <td className="mfacts">{`${rank !== null ? `#${rank}` : unrankedText(v, record, now)} · ${daysText(Math.max(0, now - v.launchedAt))} live · ${usd(v.tvl)} deposited`}</td>
                 </tr>
               );
             })}
@@ -82,19 +83,20 @@ export function Leaderboard() {
   else
     body = (
       <>
-        <table style={{ tableLayout: "fixed" }}>
+        <table className="stack" style={{ tableLayout: "fixed" }}>
           {colsCreators}
           <thead>
             <tr><th>Creator</th><th>Rank</th><th>Badges</th><th className="r">Strategies</th><th className="r">Earned</th></tr>
           </thead>
           <tbody>
             {creators.map((c) => (
-              <tr key={c.address} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/smith/${c.address}`)}>
-                <td><div className="cellflex"><Portrait address={c.address} /><Link className="nm nn" href={`/smith/${c.address}`}>{shortAddress(c.address)}</Link></div></td>
+              <tr key={c.address} className="row2" onClick={(e) => !(e.target as HTMLElement).closest("a") && router.push(`/smiths/${c.address}`)}>
+                <td className="cname"><div className="cellflex"><Portrait address={c.address} /><Link className="nm nn" href={`/smiths/${c.address}`}>{shortAddress(c.address)}</Link></div></td>
                 <td>{c.rank}</td>
                 <td><span className="badges" style={{ marginLeft: 0 }}>{smithBadges(c.strategies, now).map((id) => <Emblem key={id} id={id} />)}</span></td>
                 <td className="r"><M>{String(c.strategies.length)}</M></td>
-                <td className="r"><M>{usd(c.earned, 2)}</M></td>
+                <td className="r ckey"><M>{usd(c.earned, 2)}</M></td>
+                <td className="mfacts">{`${c.rank} · ${c.strategies.length} ${c.strategies.length === 1 ? "strategy" : "strategies"}`}</td>
               </tr>
             ))}
           </tbody>

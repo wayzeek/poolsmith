@@ -38,7 +38,7 @@ export function ReplayWeeks({ replay, falling = [] }: { replay: ReplaySummary; f
       </table>
       {falling.map((f) => {
         const dates = rangeOf(f.start);
-        return dates ? <p key={f.start} className="note">{`${dates}: ${fallingWeekText(f)}`}</p> : null;
+        return dates ? <p key={f.start} className="say">{`${dates}: ${fallingWeekText(f)}`}</p> : null;
       })}
     </>
   );

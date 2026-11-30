@@ -76,7 +76,7 @@ export type StrategyView = {
 const p96 = (x: bigint) => Number(x) / 2 ** 96;
 
 /**
- * One strategy's headline numbers from its on-chain state and events.
+ * One strategy's headline numbers from its onchain state and events.
  *
  * Result vs holding adds what every depositor has realised on withdrawals to what current holders are ahead or behind
  * now, minus the creator's cut either way, and divides by the value of holding what all of them put in. The held value

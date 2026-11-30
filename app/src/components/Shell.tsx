@@ -1,5 +1,6 @@
 "use client";
 
+import { ANVIL } from "@/lib/anvil";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -9,24 +10,11 @@ import { MiniSmith, Portrait } from "./art";
 import { ChainMark, WithSigns } from "./ui";
 import { chainById, defaultChainId, deployedChains, explorerOf } from "@/lib/chains";
 import { setPreferredChain } from "@/lib/preferred-chain";
-import { fmtDay, shortAddress, shortHash } from "@/lib/format";
+import { shortAddress, shortHash } from "@/lib/format";
 import { useDeployment, useMarket } from "@/lib/hooks";
 import { FRESH_AGE } from "@/lib/oracle";
 import { useTx } from "@/lib/tx-provider";
-import replaySpan from "@/generated/replay-span.json";
 
-const ANVIL = [
-  "......################",
-  ".#####################",
-  "...###################",
-  "......################",
-  ".........##########...",
-  "..........########....",
-  "..........########....",
-  ".........##########...",
-  ".......##############.",
-  ".......##############.",
-];
 
 /** The pixel anvil: pointed horn left, flat face, overhanging heel, narrow waist, wide feet. */
 const Logo = () => (
@@ -37,9 +25,9 @@ const Logo = () => (
 );
 
 const NAV = [
-  { href: "/", label: "Strategies", match: (p: string) => p === "/" || p.startsWith("/strategy") },
+  { href: "/", label: "Strategies", match: (p: string) => p === "/" || p.startsWith("/strategies") },
   { href: "/leaderboard", label: "Leaderboard", match: (p: string) => p.startsWith("/leaderboard") },
-  { href: "/how", label: "How it works", match: (p: string) => p.startsWith("/how") },
+  { href: "/how-it-works", label: "How it works", match: (p: string) => p.startsWith("/how-it-works") },
 ];
 
 const Chevron = () => (
@@ -113,6 +101,8 @@ export function Header() {
   const { connect, connectors, error: connectError, reset } = useConnect();
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [pathname]);
+  const { chainId, wrongChain } = useDeployment();
+  const { switchChain } = useSwitchChain();
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 0);
@@ -136,7 +126,7 @@ export function Header() {
               </Link>
             ))}
             {/* On a phone the right-hand links move into this menu. */}
-            <Link className="only-m" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+            <Link className="only-m" href="/forge" aria-current={pathname.startsWith("/forge") ? "page" : undefined}>
               Forge a strategy
             </Link>
             {isConnected && address ? (
@@ -144,16 +134,43 @@ export function Header() {
                 My positions
               </Link>
             ) : null}
+            {/* On a phone the account lives at the foot of this sheet, apart from the pages: the wallet, then the network in words. */}
+            <div className="sheetacct only-m">
+              {isConnected && address ? (
+                <Link className="sheetrow" href={`/smiths/${address}`}>
+                  <Portrait address={address} />
+                  <span className="nn">{shortAddress(address)}</span>
+                </Link>
+              ) : (
+                <button
+                  className="sheetrow"
+                  onClick={() => {
+                    reset();
+                    connect({ connector: connectors[0] });
+                  }}
+                >
+                  {connectError ? "No wallet found" : "Connect wallet"}
+                </button>
+              )}
+              <div className="sheetrow sheetnet">
+                <span className="muted">Network</span>
+                {isConnected && wrongChain ? (
+                  <button className="link" onClick={() => switchChain({ chainId: defaultChainId })}>{`Switch to ${chainById(defaultChainId)?.name}`}</button>
+                ) : (
+                  <span>{chainById(isConnected ? chainId : defaultChainId)?.name}</span>
+                )}
+              </div>
+            </div>
           </nav>
         </div>
         <div className="right">
           {/* One filled element: Forge a strategy when connected, Connect wallet when not. Everything else is plain text. */}
           {isConnected && address ? (
-            <Link className="btn ink sm hide-m" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+            <Link className="btn ink sm hide-m" href="/forge" aria-current={pathname.startsWith("/forge") ? "page" : undefined}>
               Forge a strategy
             </Link>
           ) : (
-            <Link className="navitem forge hide-m" href="/create" aria-current={pathname.startsWith("/create") ? "page" : undefined}>
+            <Link className="navitem forge hide-m" href="/forge" aria-current={pathname.startsWith("/forge") ? "page" : undefined}>
               Forge a strategy
             </Link>
           )}
@@ -163,7 +180,7 @@ export function Header() {
               <Link className="navitem gap20 hide-m" href="/positions" aria-current={pathname.startsWith("/positions") ? "page" : undefined}>
                 My positions
               </Link>
-              <Link className="navitem gap20 wallet" href={`/smith/${address}`} aria-label={`Your page, ${shortAddress(address)}`}>
+              <Link className="navitem gap20 wallet" href={`/smiths/${address}`} aria-label={`Your page, ${shortAddress(address)}`}>
                 <Portrait address={address} />
                 <span className="nn hide-m">{shortAddress(address)}</span>
               </Link>
@@ -210,23 +227,15 @@ export function StaleBanner() {
   );
 }
 
-/** First and last block timestamps of the mainnet swap files the testnet trader replays, written by prepare-data. */
-const REPLAYED = replaySpan as { start: number | null; end: number | null };
-/** Unichain Sepolia, the only chain where the trader replays mainnet swaps into the pool. */
-const REPLAYED_CHAIN = 1301;
+/** The public repository, so anyone can read the code behind the contracts listed beside it. */
+const SOURCE_URL = "https://github.com/wayzeek/poolsmith";
 
 /**
  * The site footer: what Poolsmith is, the main links, and the live contracts with explorer links, so anyone can check
- * the code that holds the money. On the testnet it also says where the pool's trades come from, since they are
- * replayed rather than organic. Backtest caveats live with the backtest results.
+ * the code that holds the money.
  */
 export function Footer() {
   const { deployment, chainId } = useDeployment();
-  const { start, end } = REPLAYED;
-  const replayed =
-    chainId === REPLAYED_CHAIN && start !== null && end !== null
-      ? `Trades in this testnet pool are replayed from real Uniswap mainnet weeks (${fmtDay(start)} to ${fmtDay(end)}), repeating every ${Math.round((end - start) / 86_400)} days.`
-      : null;
   const explorer = explorerOf(chainId);
   const chain = chainById(chainId)?.name;
   const contract = (label: string, a: string) => (
@@ -251,27 +260,29 @@ export function Footer() {
             <span className="wordmark">Poolsmith</span>
           </Link>
           <p>Immutable Uniswap v4 LP strategies. Creators are paid only when you beat holding.</p>
-          {replayed ? <p className="note">{replayed}</p> : null}
         </div>
         <nav aria-label="Footer">
           <h2 className="foothead">Pages</h2>
           <ul>
             <li><Link className="footlink" href="/">Strategies</Link></li>
             <li><Link className="footlink" href="/leaderboard">Leaderboard</Link></li>
-            <li><Link className="footlink" href="/how">How it works</Link></li>
-            <li><Link className="footlink" href="/create">Forge a strategy</Link></li>
+            <li><Link className="footlink" href="/how-it-works">How it works</Link></li>
+            <li><Link className="footlink" href="/forge">Forge a strategy</Link></li>
           </ul>
         </nav>
-        {deployment ? (
-          <div>
-            <h2 className="foothead">Contracts{chain ? ` on ${chain}` : ""}</h2>
-            <ul>
-              {contract("Vault", deployment.vault)}
-              {contract("Hook", deployment.hook)}
-              {contract("Zapper", deployment.zapper)}
-            </ul>
-          </div>
-        ) : null}
+        <div>
+          <h2 className="foothead">{deployment ? `Contracts${chain ? ` on ${chain}` : ""}` : "Code"}</h2>
+          <ul>
+            {deployment ? contract("Vault", deployment.vault) : null}
+            {deployment ? contract("Hook", deployment.hook) : null}
+            {deployment ? contract("Zapper", deployment.zapper) : null}
+            <li>
+              <a className="footlink" href={SOURCE_URL} target="_blank" rel="noopener">
+                Source code on GitHub ↗
+              </a>
+            </li>
+          </ul>
+        </div>
       </div>
       <div className="wrap">
         <div className="footbase">

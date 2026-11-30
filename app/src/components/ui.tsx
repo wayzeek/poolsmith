@@ -9,7 +9,7 @@ import { tokenSet } from "@/lib/token";
 import { useRegistry, useWorld } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
 import type { StrategyRecord } from "@/lib/world";
-import { NO_DEPOSIT, NO_PRICE, shownLedger, signedUsd } from "@/lib/live-words";
+import { NO_DEPOSIT, NO_PRICE } from "@/lib/live-words";
 import { Portrait, StageCanvas } from "./art";
 import { BadgeRow } from "./Badges";
 import { strategyBadges } from "@/lib/badges";
@@ -37,7 +37,7 @@ export function M({ children }: { children: string | number }) {
  * repeats what the sign says, so it is never the only signal.
  */
 export function Signed({ value, digits = 1, unit = "%" }: { value: number | null; digits?: number; unit?: string }) {
-  if (value === null) return <>—</>;
+  if (value === null) return <span className="muted">n/a</span>;
   const text = sgn(value, digits);
   return <span className={`n ${text.startsWith("−") ? "down" : text.startsWith("+") ? "up" : ""}`}>{`${text}${unit}`}</span>;
 }
@@ -296,7 +296,7 @@ export function AddressLink({ address, chainId, full = false }: { address: strin
 
 export function SmithLink({ address }: { address: string }) {
   return (
-    <Link className="link nn" href={`/smith/${address}`}>
+    <Link className="link nn" href={`/smiths/${address}`}>
       {shortAddress(address)}
     </Link>
   );
@@ -325,7 +325,7 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
   return (
     <>
       {link ? (
-        <Link className="nm" href={`/strategy/${view.id}`}>
+        <Link className="nm" href={`/strategies/${view.id}`}>
           {name}
         </Link>
       ) : (
@@ -338,23 +338,7 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
   );
 }
 
-/**
- * A table row's "vs just holding": the live record against holding in percent, then the same gap in dollars per $1,000,
- * rounded the way the strategy page rounds its Difference so the two agree. Without a record it says why in words.
- * `note` adds a line under it, such as when the strategy will be ranked.
- */
-export function VsHolding({ record, pct, note }: { record: StrategyRecord | undefined; pct: number | null; note?: string | null }) {
-  return (
-    <>
-      {record?.ledger && pct !== null ? (
-        // One line, so the dollars never wrap away from the percentage they restate.
-        <span className="num1">
-          <Signed value={pct} /> <span className="note">{`· ${signedUsd(shownLedger(record.ledger).diff)} per $1,000`}</span>
-        </span>
-      ) : (
-        <span className="note">{record?.launch ? NO_PRICE : NO_DEPOSIT}</span>
-      )}
-      {note ? <span className="sub">{note}</span> : null}
-    </>
-  );
+/** A table row's "vs just holding": the live record against holding in percent. Without a record it says why in words. */
+export function VsHolding({ record, pct }: { record: StrategyRecord | undefined; pct: number | null }) {
+  return record?.ledger && pct !== null ? <Signed value={pct} /> : <span className="muted">{record?.launch ? NO_PRICE : NO_DEPOSIT}</span>;
 }
