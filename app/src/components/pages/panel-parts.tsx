@@ -24,45 +24,59 @@ const SLIP_MEANING = "The transaction is cancelled if the price moves against yo
 export function SlippageSettings() {
   const sl = useSlippage();
   const [open, setOpen] = useState(false);
-  const warn =
-    sl.warning === "low"
-      ? "Below 0.1% your transaction may fail, so 0.1% is used."
-      : sl.warning === "high"
-        ? "Above 5% your transaction may be frontrun."
+  // The collapsed and open rows are different buttons, so focus is handed across on each toggle (never on first render).
+  const toggled = useRef(false);
+  const valRef = useRef<HTMLButtonElement>(null);
+  const gearRef = useRef<HTMLButtonElement>(null);
+  const toggle = (next: boolean) => {
+    toggled.current = true;
+    setOpen(next);
+  };
+  useEffect(() => {
+    if (!toggled.current) return;
+    if (open) {
+      if (sl.auto) gearRef.current?.focus();
+    } else valRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  // One short line under the controls, only while they are open and only when it matters.
+  const hint =
+    sl.warning === "high"
+      ? "High slippage: you may get a much worse price."
+      : sl.warning === "low"
+        ? "Very low: the transaction may fail, so 0.1% is used."
         : sl.warning === "invalid"
-          ? "Use 0.1% to 50%. Auto applies until then."
+          ? "Use 0.1% to 50%."
           : null;
-  const label = (
-    <Tip focusable text={SLIP_MEANING}>
-      <span className="rulename">Max slippage</span>
-    </Tip>
+  const high = sl.warning === "high";
+  const gearIcon = (
+    <svg width="16" height="16" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      <path fill="currentColor" d="M6 0h4v1h-4zM6 1h4v1h-4zM2 2h2v1h-2zM6 2h4v1h-4zM12 2h2v1h-2zM2 3h12v1h-12zM3 4h10v1h-10zM3 5h3v1h-3zM10 5h3v1h-3zM0 6h5v1h-5zM11 6h5v1h-5zM0 7h5v1h-5zM11 7h5v1h-5zM0 8h5v1h-5zM11 8h5v1h-5zM0 9h5v1h-5zM11 9h5v1h-5zM3 10h3v1h-3zM10 10h3v1h-3zM3 11h10v1h-10zM2 12h12v1h-12zM2 13h2v1h-2zM6 13h4v1h-4zM12 13h2v1h-2zM6 14h4v1h-4zM6 15h4v1h-4z" />
+    </svg>
   );
   return (
     <div className={`slip${open ? " open" : ""}`}>
       <div className="slipline">
+        <Tip focusable className="sliplabel" text={SLIP_MEANING}>
+          <span>Max slippage</span>
+        </Tip>
         {open ? (
-          <>
-            {label}
-            <span className="slipctl">
-              <button className={sl.auto ? "on" : undefined} aria-pressed={sl.auto} onClick={sl.setAuto}>Auto</button>
-              <span className={`slipin${sl.warning === "invalid" ? " bad" : ""}`}>
-                <input inputMode="decimal" autoComplete="off" placeholder={AUTO_SLIPPAGE} aria-label="Custom max slippage in percent" value={sl.custom} onChange={(e) => sl.setCustom(e.target.value.replace(/[^0-9.]/g, ""))} autoFocus={!sl.auto} />%
-              </span>
+          <span className="slipctl">
+            <button className={sl.auto ? "on" : undefined} aria-pressed={sl.auto} onClick={sl.setAuto}>Auto</button>
+            <span className={`slipin${sl.warning === "invalid" ? " bad" : ""}`}>
+              <input inputMode="decimal" autoComplete="off" placeholder={AUTO_SLIPPAGE} aria-label="Custom max slippage in percent" value={sl.custom} onChange={(e) => sl.setCustom(e.target.value.replace(/[^0-9.]/g, ""))} autoFocus={!sl.auto} />%
             </span>
-          </>
-        ) : (
-          <span>
-            {label} <span className="nn">{`${sl.text}%`}</span>
-            {sl.auto ? <span className="muted"> · Auto</span> : null}
+            <button ref={gearRef} className="slipgear" aria-label="Close slippage settings" aria-expanded onClick={() => toggle(false)}>{gearIcon}</button>
           </span>
+        ) : (
+          <button className="slipval" aria-label={`Max slippage ${sl.text}%${sl.auto ? ", Auto" : high ? ", high" : ""}. Change`} aria-expanded={false} onClick={() => toggle(true)} ref={valRef}>
+            <span className={`nn${high ? " down" : ""}`}>{`${sl.text}%`}</span>
+            {sl.auto ? <span className="muted">· Auto</span> : high ? <span className="down">high</span> : null}
+            {gearIcon}
+          </button>
         )}
-        <button className="gear" aria-label={open ? "Close settings" : "Settings"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          <svg width="16" height="16" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
-          <path fill="currentColor" d="M6 0h4v1h-4zM6 1h4v1h-4zM2 2h2v1h-2zM6 2h4v1h-4zM12 2h2v1h-2zM2 3h12v1h-12zM3 4h10v1h-10zM3 5h3v1h-3zM10 5h3v1h-3zM0 6h5v1h-5zM11 6h5v1h-5zM0 7h5v1h-5zM11 7h5v1h-5zM0 8h5v1h-5zM11 8h5v1h-5zM0 9h5v1h-5zM11 9h5v1h-5zM3 10h3v1h-3zM10 10h3v1h-3zM3 11h10v1h-10zM2 12h12v1h-12zM2 13h2v1h-2zM6 13h4v1h-4zM12 13h2v1h-2zM6 14h4v1h-4zM6 15h4v1h-4z" />
-        </svg>
-        </button>
       </div>
-      {warn ? <p className={sl.warning === "invalid" ? "msg slipwarn" : "slipwarn"} role="status">{warn}</p> : null}
+      {open && hint ? <p className={`sliphint${high || sl.warning === "low" ? " down" : ""}`} role="status">{hint}</p> : null}
     </div>
   );
 }

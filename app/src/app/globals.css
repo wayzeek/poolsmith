@@ -721,23 +721,26 @@ td.mfacts{display:none}
 .tbbot{display:flex;justify-content:space-between;gap:var(--s2);font-size:13px;line-height:18px;color:var(--muted);min-height:18px}
 /* ---- max slippage: one line, and the gear opens its controls in place ---- */
 .slip{margin-bottom:var(--s2)}
+/* one quiet row: the label left, the value and the gear together right, both edges on the panel's edges */
 .slipline{display:flex;justify-content:space-between;align-items:center;gap:var(--s2);min-height:36px;font-size:15px;line-height:22px;color:var(--ink)}
-.gear{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin-right:-7px;background:none;border:0;color:var(--muted);cursor:pointer;border-radius:2px}
-.gear:hover,.gear[aria-expanded=true]{color:var(--ink);background:var(--line)}
-.slip.open .slipline > .tip{margin-right:auto}
-.slipctl{display:inline-flex;align-items:center;gap:6px}
-.slipctl > button{background:none;border:1px solid var(--line-strong);border-radius:2px;font:inherit;font-size:14px;line-height:20px;padding:5px 10px;cursor:pointer;color:var(--muted)}
+.sliplabel{cursor:help}
+.slipval,.slipgear{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0;margin:0;background:none;border:0;font:inherit;color:var(--ink);cursor:pointer}
+.slipval svg,.slipgear svg{flex:none;color:var(--muted);margin-left:4px}
+.slipval:hover svg,.slipgear svg{color:var(--ink)}
+.slipval:focus-visible,.slipgear:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.slipctl{display:inline-flex;align-items:center;gap:8px}
+.slipctl > button:not(.slipgear){background:none;border:1px solid var(--line-strong);border-radius:2px;font:inherit;font-size:15px;line-height:22px;padding:3px 10px;cursor:pointer;color:var(--muted)}
 .slipctl > button.on{border-color:var(--ink);color:var(--ink)}
-.slipin{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--line-strong);border-radius:2px;padding:5px 8px;font-family:var(--font-mono);font-size:14px;line-height:20px}
+.slipin{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--line-strong);border-radius:2px;padding:3px 8px;font-family:var(--font-mono);font-size:15px;line-height:22px}
 .slipin:focus-within{border-color:var(--ink)}
 .slipin.bad{border-style:dashed;border-color:var(--ink)}
-.slipin input{width:48px;border:0;outline:0;background:transparent;font:inherit;text-align:right;padding:0;color:var(--ink)}
-.slipwarn{margin-top:4px;font-size:15px;line-height:22px;color:var(--down)}
-.slipwarn.msg{color:inherit}
+.slipin input{width:44px;border:0;outline:0;background:transparent;font:inherit;text-align:right;padding:0;color:var(--ink)}
+.sliphint{margin-top:2px;font-size:15px;line-height:22px;color:var(--muted)}
+.sliphint.down{color:var(--down)}
 @media (max-width:640px){
   .tblabel,.tbbot{font-size:15px;line-height:22px}
   .tbquick button{font-size:15px;padding:8px 8px;min-height:36px}
   .tbmid input{font-size:28px}
-  .gear{width:44px;height:44px;margin-right:-12px}
-  .slipctl > button,.slipin{min-height:40px}
+  .slipline,.slipval,.slipgear{min-height:44px}
+  .slipctl > button:not(.slipgear),.slipin{min-height:40px}
 }
