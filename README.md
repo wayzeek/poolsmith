@@ -112,8 +112,14 @@ To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --accoun
 
 **Morpho, for liquidity.** On Morpho, depositors pick a curator's vault instead of choosing loans themselves. On Poolsmith they pick a smith's strategy instead of managing positions, with one difference: a Morpho curator keeps steering, while a smith sets the rules once and lets go. Next come curators who spread deposits across strategies they can't change, profiles for following the best smiths, and open modules for new strategy types and pairs.
 
+## Partner integrations
+
+**Chainlink.** The vault reads Chainlink's ETH/USD and USDC/USD price feeds on Unichain Sepolia to decide when a strategy may move, to check that the pool's price agrees with the market before any strategy is forged or moved, and to value a withdrawal against simply holding the deposited tokens, which sets the smith's cut (`ETH_USD_FEED`, `USDC_USD_FEED`, `_readFeed` and `oraclePrice` in [`src/contracts/PoolsmithVault.sol`](src/contracts/PoolsmithVault.sol)). The zapper keeps the Poolsmith-pool leg of a single-token deposit inside the band around that price (`_bandLimit` in [`src/contracts/PoolsmithZapper.sol`](src/contracts/PoolsmithZapper.sol)).
+
+**Unichain.** The hook, vault and zapper are deployed on Unichain Sepolia, with the addresses in [`deployments/unichain-sepolia.json`](deployments/unichain-sepolia.json) and the deploy script in [`script/Deploy.s.sol`](script/Deploy.s.sol), and the live app at poolsmith.xyz runs against them.
+
 ## Credits
 
 The fee engine is Uniswap Labs' VolatilePair code from [Uniswap/v4-hooks-public](https://github.com/Uniswap/v4-hooks-public) at commit `e354058` (MIT, audited by OpenZeppelin). Its fee libraries and HookMiner are vendored unmodified in `src/vendor/` and credited in [`src/vendor/uniswap-volatile/README.md`](src/vendor/uniswap-volatile/README.md); `PoolsmithHook` reimplements the upstream per-block state machine as an immutable hook. The position pattern follows Charm Alpha Vaults and the split between vault and hook follows Bunni v2. The contracts build on Uniswap v4-core and v4-periphery, Solady, OpenZeppelin Contracts and forge-std.
 
-No partner integrations. All Poolsmith code was written for this project, and none is copied from the incubator's workshops or curriculum. Released under the [MIT licence](LICENSE).
+All Poolsmith code was written for this project, and none is copied from the incubator's workshops or curriculum. Released under the [MIT licence](LICENSE).
