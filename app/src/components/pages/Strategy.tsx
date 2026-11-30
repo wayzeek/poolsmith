@@ -10,9 +10,9 @@ import { ActionPanel } from "./ActionPanel";
 import { Hallmark, PieceSprite, Portrait } from "../art";
 import { Tip } from "../Tip";
 import { BandDiagram, BandHistory, DotChart, type BandSpan } from "../DotChart";
-import { BadgeList } from "../Badges";
 import { ReplayWeeks } from "../ReplayWeeks";
 import { Moves } from "../Moves";
+import { BadgeNames } from "../Badges";
 import { strategyBadges } from "@/lib/badges";
 import { AddressLink, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { CUT_RULE, usd } from "@/lib/copy";
@@ -118,9 +118,12 @@ function Detail({ view, now, tab, rebalances, worldPrices }: { view: NonNullable
             <header className="shead early">
               <Hallmark seed={view.hallmark} size={48} />
               <div>
-                <h1>
-                  <StrategyName view={view} />
-                </h1>
+                <div className="nameline">
+                  <h1>
+                    <StrategyName view={view} />
+                  </h1>
+                  <BadgeNames ids={strategyBadges(view, now)} focusable />
+                </div>
                 <p className="byline">
                   <span>{kindOf(c)} · by</span>
                   <Portrait address={view.smith} />
@@ -133,7 +136,6 @@ function Detail({ view, now, tab, rebalances, worldPrices }: { view: NonNullable
                 ) : view.strategy.isCopy ? (
                   <p className="muted">A copy of an earlier strategy</p>
                 ) : null}
-                <p style={{ marginTop: 4 }}><BadgeList ids={strategyBadges(view, now)} /></p>
               </div>
               <Tip className="piecetip" focusable label="This strategy's piece" text="This strategy's piece, forged from its rules: the longer it is, the wider the band; the thicker, the bigger the safety share. The rest comes from its hallmark.">
                 <PieceSprite piece={pieceRulesFor(view.hallmark, c)} />

@@ -15,7 +15,7 @@ import { AUTO_SLIPPAGE, useSlippage } from "@/lib/slippage-setting";
 /** The zapper's ABI plus the vault's custom errors, so a revert inside the vault still reads by name when the zapper is called. */
 export const zapperCallAbi = [...zapperAbi, ...vaultAbi.filter((x) => x.type === "error")] as const;
 
-const SLIP_MEANING = "The transaction is cancelled if the price moves against you by more than this before it lands.";
+const SLIP_MEANING = `The most the price can move against you before the transaction is cancelled. Auto uses ${AUTO_SLIPPAGE}%, enough for normal moves at these sizes.`;
 
 /**
  * Max slippage, as on Uniswap: Auto or a percentage typed freely, shared by deposit, withdraw and forge and remembered
@@ -28,15 +28,39 @@ export function SlippageSettings() {
   const toggled = useRef(false);
   const valRef = useRef<HTMLButtonElement>(null);
   const gearRef = useRef<HTMLButtonElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // An outside click collapses the control without moving focus: the click already put it where the person meant it.
+  const keepFocus = useRef(false);
   const toggle = (next: boolean) => {
     toggled.current = true;
+    keepFocus.current = false;
     setOpen(next);
   };
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (rootRef.current?.contains(e.target as Node)) return;
+      toggled.current = true;
+      keepFocus.current = true;
+      setOpen(false);
+    };
+    // Escape only counts from inside the control, and not when something inside (the label's tip) already used it.
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || !rootRef.current?.contains(document.activeElement)) return;
+      toggle(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
   useEffect(() => {
     if (!toggled.current) return;
     if (open) {
       if (sl.auto) gearRef.current?.focus();
-    } else valRef.current?.focus();
+    } else if (!keepFocus.current) valRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   // One short line under the controls, only while they are open and only when it matters.
@@ -55,14 +79,14 @@ export function SlippageSettings() {
     </svg>
   );
   return (
-    <div className={`slip${open ? " open" : ""}`}>
+    <div ref={rootRef} className={`slip${open ? " open" : ""}`}>
       <div className="slipline">
         <Tip focusable className="sliplabel" text={SLIP_MEANING}>
           <span>Max slippage</span>
         </Tip>
         {open ? (
           <span className="slipctl">
-            <button className={sl.auto ? "on" : undefined} aria-pressed={sl.auto} onClick={sl.setAuto}>Auto</button>
+            <button className={sl.auto ? "on" : undefined} aria-pressed={sl.auto} onClick={sl.setAuto}>{sl.auto ? `Auto (${AUTO_SLIPPAGE}%)` : "Auto"}</button>
             <span className={`slipin${sl.warning === "invalid" ? " bad" : ""}`}>
               <input inputMode="decimal" autoComplete="off" placeholder={AUTO_SLIPPAGE} aria-label="Custom max slippage in percent" value={sl.custom} onChange={(e) => sl.setCustom(e.target.value.replace(/[^0-9.]/g, ""))} autoFocus={!sl.auto} />%
             </span>

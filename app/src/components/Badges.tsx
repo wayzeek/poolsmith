@@ -119,29 +119,23 @@ export function Emblem({ id, earned = true, size = 16, tip = true, focusable = f
   return <Tip text={earned ? info.rule : `To earn: ${info.rule}`} focusable={focusable}>{art}</Tip>;
 }
 
-/** A row of earned emblems, each explained on hover, for table rows. */
-export function BadgeRow({ ids, size = 16 }: { ids: BadgeId[]; size?: EmblemSize }) {
+/**
+ * Earned badges as plain names right after a strategy's name, separated by " · ". Each name carries its rule on hover or
+ * tap (and on focus when `focusable`, which table rows leave off so they add no tab stops). The names are separated by
+ * real spaces too, so a screen reader reads them one by one.
+ */
+export function BadgeNames({ ids, focusable = false }: { ids: BadgeId[]; focusable?: boolean }) {
   if (ids.length === 0) return null;
   return (
-    <span className="badges">
-      {ids.map((id) => (
-        <Emblem key={id} id={id} size={size} />
-      ))}
-    </span>
-  );
-}
-
-/** Earned emblems each with its name beside it, for the strategy page. The rule is on hover. */
-export function BadgeList({ ids }: { ids: BadgeId[] }) {
-  return (
-    <span className="badges named">
-      {ids.map((id) => (
-        <Tip key={id} text={badgeInfo(id).rule} focusable>
-          <span className="badge">
-            <Emblem id={id} size={16} tip={false} />
-            {badgeInfo(id).name}
-          </span>
-        </Tip>
+    <span className="badgenames">
+      {ids.map((id, i) => (
+        <span key={id} className="badgename">
+          {i > 0 ? <span className="badgesep" aria-hidden="true"> · </span> : null}
+          <Tip text={badgeInfo(id).rule} focusable={focusable}>
+            <span>{badgeInfo(id).name}</span>
+          </Tip>
+          {i < ids.length - 1 ? " " : null}
+        </span>
       ))}
     </span>
   );

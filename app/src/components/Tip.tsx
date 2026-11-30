@@ -29,7 +29,12 @@ export function Tip({ text, children, focusable = false, className = "", label }
       role={label ? "img" : undefined}
       aria-label={label}
       aria-describedby={id}
-      onKeyDown={(e) => e.key === "Escape" && setHidden(true)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        setHidden(true);
+        // The tip has used this Escape, so a surrounding control should not also react to it.
+        e.preventDefault();
+      }}
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest("a")) setOpen((o) => !o);
       }}
