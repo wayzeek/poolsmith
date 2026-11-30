@@ -57,7 +57,8 @@ contract OutsideLiquidityProvider is IUnlockCallback {
     /// @inheritdoc IUnlockCallback
     function unlockCallback(bytes calldata _data) external returns (bytes memory) {
         if (msg.sender != address(POOL_MANAGER)) revert OutsideLiquidityProvider_NotPoolManager();
-        (PoolKey memory _key, ModifyLiquidityParams memory _params) = abi.decode(_data, (PoolKey, ModifyLiquidityParams));
+        (PoolKey memory _key, ModifyLiquidityParams memory _params) =
+            abi.decode(_data, (PoolKey, ModifyLiquidityParams));
         (BalanceDelta _delta,) = POOL_MANAGER.modifyLiquidity(_key, _params, "");
         _settle(_key.currency0, _delta.amount0());
         _settle(_key.currency1, _delta.amount1());

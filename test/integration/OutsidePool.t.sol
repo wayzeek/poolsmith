@@ -113,10 +113,7 @@ contract OutsidePoolTest is IntegrationBase {
         (OutsideLiquidityProvider _provider,) =
             script.seedAndDeploy(IPoolManager(address(manager)), vault, address(usdc), _p);
         ModifyLiquidityParams memory _out = ModifyLiquidityParams({
-            tickLower: _p.tickLower,
-            tickUpper: _p.tickUpper,
-            liquidityDelta: -int256(uint256(_p.liquidity)),
-            salt: 0
+            tickLower: _p.tickLower, tickUpper: _p.tickUpper, liquidityDelta: -int256(uint256(_p.liquidity)), salt: 0
         });
 
         vm.prank(makeAddr("thief"));
@@ -136,9 +133,8 @@ contract OutsidePoolTest is IntegrationBase {
     /// @notice The whole point: a depositor with only USDC gets a fair mix through the pool the script built
     function test_singleTokenDeposit_throughTheScriptsPool() public {
         uint256 _id = _forge(smith, _config(700, 200_000), 10 ether, 30_000e6);
-        DeployOutsidePool.Plan memory _p = script.plan(
-            IPoolManager(address(manager)), address(usdc), oracleSqrt, 450, 10, 2000, 200_000e6
-        );
+        DeployOutsidePool.Plan memory _p =
+            script.plan(IPoolManager(address(manager)), address(usdc), oracleSqrt, 450, 10, 2000, 200_000e6);
         (, PoolsmithZapper _zapper) = script.seedAndDeploy(IPoolManager(address(manager)), vault, address(usdc), _p);
         vm.roll(block.number + 1);
 

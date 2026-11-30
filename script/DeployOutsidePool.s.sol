@@ -188,7 +188,8 @@ contract DeployOutsidePool is Script {
         (uint160 _current,,,) = _manager.getSlot0(_p.key.toId());
         _p.exists = _current != 0;
         if (_p.exists) {
-            uint256 _gap = _current > _oracleSqrtPriceX96 ? _current - _oracleSqrtPriceX96 : _oracleSqrtPriceX96 - _current;
+            uint256 _gap =
+                _current > _oracleSqrtPriceX96 ? _current - _oracleSqrtPriceX96 : _oracleSqrtPriceX96 - _current;
             // A price gap of g is a sqrt gap of about g / 2.
             if (_gap * ONE_E6 > uint256(_oracleSqrtPriceX96) * REUSE_TOLERANCE_E6 / 2) {
                 revert DeployOutsidePool_ExistingPoolMispriced(_current, _oracleSqrtPriceX96);

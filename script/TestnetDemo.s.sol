@@ -45,7 +45,8 @@ contract TestnetDemo is Script {
                 keeperShareE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".keeperShareE6"))),
                 royaltyE6: uint24(vm.parseJsonUint(_json, string.concat(_k, ".royaltyE6")))
             });
-            uint256 _id = _vault.forge{value: _seedEth}(_c, _seed1, 0, vm.parseJsonString(_json, string.concat(_k, ".name")));
+            uint256 _id =
+                _vault.forge{value: _seedEth}(_c, _seed1, 0, vm.parseJsonString(_json, string.concat(_k, ".name")));
             console.log("forged", _id, vm.parseJsonString(_json, string.concat(_k, ".name")));
         }
         vm.stopBroadcast();
