@@ -31,7 +31,8 @@ Anyone can also ask the vault to move a strategy directly. Either way it moves o
 When you withdraw, the vault compares what you get with what holding the same ETH and USDC would be worth. If you are ahead, the smith takes their cut of the difference. If you are behind, they get nothing, and they have to win back your earlier losses before they earn again.
 
 <p align="center">
-  <img src="docs/readme/strategy.png" alt="A strategy page: its rules, its record against holding and the deposit panel" width="100%">
+  <img src="docs/readme/strategy.png" alt="A strategy page: its record against holding and the deposit panel" width="74%">
+  <img src="docs/readme/strategy-phone.png" alt="The same strategy page on a phone" width="24%">
 </p>
 
 ## Does it work?
