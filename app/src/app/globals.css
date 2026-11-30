@@ -440,7 +440,7 @@ td.r .inl{margin-left:6px}
 .badgeemblems{display:inline-flex;align-items:center;gap:6px;margin-left:10px;vertical-align:middle;line-height:0}
 .badgeemblems .tip{display:inline-flex;cursor:help}
 .nameline{display:flex;flex-wrap:wrap;align-items:center;column-gap:0}
-.nameline .badgeemblems{margin-left:12px}
+.nameline .badgeemblems{margin-left:14px;gap:8px}
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s3)}
 .shelfitem{display:flex;gap:var(--s2);align-items:center}
 .shelfitem .note{max-width:220px}
@@ -771,6 +771,13 @@ table.activity td:nth-child(2) a{text-decoration:none}
 .bycell{display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
 .bycell .portrait canvas.px{width:calc(var(--w)*1px)!important;height:calc(var(--h)*1px)!important}
 .poolaside .say{margin-top:var(--s1)}
+.depth{margin:0}
+.depthcap{font-size:13px;line-height:18px;margin-bottom:var(--s1)}
+.depthkey{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px;font-size:13px;line-height:18px;color:var(--muted)}
+.depthkey span{display:inline-flex;align-items:center;gap:6px}
+.depthkey span:first-child{color:var(--ink)}
+.kdot{display:inline-block;width:6px;height:6px;border-radius:50%}
+.kline{display:inline-block;width:1px;height:12px;background:var(--ink)}
 @media (max-width:640px){
   table.activity{table-layout:auto}
   table.activity td{white-space:normal}

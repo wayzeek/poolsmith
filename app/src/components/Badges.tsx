@@ -123,7 +123,7 @@ export function Emblem({ id, earned = true, size = 16, tip = true, focusable = f
  * Earned badges as their pixel emblems, right after a strategy's name and #id. Each emblem names its badge and rule on
  * hover or tap (and on focus when `focusable`, which table rows leave off so they add no tab stops).
  */
-export function BadgeEmblems({ ids, focusable = false }: { ids: BadgeId[]; focusable?: boolean }) {
+export function BadgeEmblems({ ids, focusable = false, size = 16 }: { ids: BadgeId[]; focusable?: boolean; /** 32 beside a page title, 16 in rows. */ size?: EmblemSize }) {
   if (ids.length === 0) return null;
   return (
     <span className="badgeemblems">
@@ -131,7 +131,7 @@ export function BadgeEmblems({ ids, focusable = false }: { ids: BadgeId[]; focus
         const info = badgeInfo(id);
         return (
           <Tip key={id} text={`${info.name}. ${info.rule}`} focusable={focusable}>
-            <Emblem id={id} tip={false} />
+            <Emblem id={id} tip={false} size={size} />
           </Tip>
         );
       })}
