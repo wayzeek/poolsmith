@@ -10,7 +10,7 @@ About half of Uniswap v3 LPs did worse than if they had simply held their two to
 
 Poolsmith is a market of LP strategies with no manager. An expert, a **smith**, writes a strategy's rules once, and nobody can change them afterwards, the smith included. You deposit into the strategy you like, anyone can keep it running, and the smith is paid only when you beat simply holding your tokens.
 
-All of it is on-chain. The rules, every strategy's record and every payout to a smith live in the contracts, so anyone can check them, and no server or person can change them.
+All of it is onchain. The rules, every strategy's record and every payout to a smith live in the contracts, so anyone can check them, and no server or person can change them.
 
 ## How it works
 
@@ -108,7 +108,9 @@ To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --accoun
 
 ## What's next
 
-Tokenized stocks are the next market. Their price is set on an exchange, so on-chain LPs mostly trade against people who already know it, which is the loss the oracle check and the VolatilePair fee cut. After that come new pairs, smith profiles you can follow, and curated sets that spread a deposit across several strategies.
+**Tokenized stocks.** Stock tokens on Robinhood Chain passed $1B of swaps on Uniswap within about seven weeks of launch (Crypto Briefing), while users held only about $13M of them in the first weeks (a Bernstein-cited report, via Tokenist): they trade far more than they are held. A stock's price is set on its exchange, so onchain LPs mostly trade against people who already know it, which is the loss an oracle check and the VolatilePair fee push back on once stock price feeds are wired in. Those pieces exist: Chainlink publishes tokenized-equity feeds, and Uniswap has launched VolatilePair on Robinhood Chain, starting with ETH/USDG. Issuers could let smiths compete to run their stock's liquidity under rules nobody can change, and weekend gaps, when a stock reopens at a different price, could become one more rule smiths compete on.
+
+**Morpho, for liquidity.** On Morpho, depositors pick a curator's vault instead of choosing loans themselves. On Poolsmith they pick a smith's strategy instead of managing positions, with one difference: a Morpho curator keeps steering, while a smith sets the rules once and lets go. Next come curators who spread deposits across strategies they can't change, profiles for following the best smiths, and open modules for new strategy types and pairs.
 
 ## Credits
 

@@ -22,7 +22,7 @@ import {PoolsmithParams} from "./PoolsmithParams.sol";
 /// @dev Run: forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address>
 ///      --broadcast. The sender must be given: the vault's address is predicted from its nonce
 contract Deploy is Script {
-    /// @notice Unichain Sepolia (chain id 1301) addresses, checked on-chain on 2026-11-19
+    /// @notice Unichain Sepolia (chain id 1301) addresses, checked onchain on 2026-11-19
     IPoolManager internal constant POOL_MANAGER = IPoolManager(0x00B036B58a818B1BC34d502D3fE730Db729e62AC);
     address internal constant USDC = 0x31d0220469e10c4E71834a79b1f276d740d3768F; // Circle test USDC
     IAggregatorV3 internal constant ETH_USD = IAggregatorV3(0xd9c93081210dFc33326B2af4C2c11848095E6a9a);

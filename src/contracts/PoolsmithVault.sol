@@ -58,7 +58,7 @@ contract PoolsmithVault is IPoolsmithVault, IUnlockCallback, EIP712, ReentrancyG
     ///         (paying the reward, netting claims, leaving the unlock)
     /// @dev Measured at 51,584 in test/integration/PokeGas.t.sol against the gas of the whole transaction before
     ///      refunds, rounded up to the next thousand so small code changes stay covered. Storage refunds (at most a
-    ///      fifth of the transaction since EIP-3529) are not visible on-chain and stay with the caller
+    ///      fifth of the transaction since EIP-3529) are not visible onchain and stay with the caller
     uint256 public constant POKE_GAS_OVERHEAD = 52_000;
 
     /// @inheritdoc IPoolsmithVault

@@ -17,7 +17,7 @@ interface IPoolsmithZapper {
 
     /// @notice How a swap is split, computed off-chain from quotes
     /// @param inPoolAmount Input swapped through the Poolsmith pool
-    /// @param inPoolLimit Price limit of the Poolsmith leg; moved on-chain to the no-arbitrage band edge when it lies
+    /// @param inPoolLimit Price limit of the Poolsmith leg; moved onchain to the no-arbitrage band edge when it lies
     ///        beyond it (0 for the edge itself). Input the leg leaves unswapped goes through the outside pool
     /// @param outsideAmount Input swapped through the outside pool (deposits only; a withdrawal swaps the remainder)
     /// @param outsideLimit Price limit of the outside leg (0 for none; the signed minimums bound the outcome)
