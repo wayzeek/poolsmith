@@ -17,6 +17,8 @@ export type ActivityRow = {
   usdc: number;
   price: number | null;
   strategyId: number | null;
+  /** For a swap, the fee it paid to the pool's liquidity, in dollars; absent from an older indexer. */
+  feeUsd?: number;
   low?: number;
   high?: number;
 };

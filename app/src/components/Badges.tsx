@@ -120,23 +120,21 @@ export function Emblem({ id, earned = true, size = 16, tip = true, focusable = f
 }
 
 /**
- * Earned badges as plain names right after a strategy's name, separated by " · ". Each name carries its rule on hover or
- * tap (and on focus when `focusable`, which table rows leave off so they add no tab stops). The names are separated by
- * real spaces too, so a screen reader reads them one by one.
+ * Earned badges as their pixel emblems, right after a strategy's name and #id. Each emblem names its badge and rule on
+ * hover or tap (and on focus when `focusable`, which table rows leave off so they add no tab stops).
  */
-export function BadgeNames({ ids, focusable = false }: { ids: BadgeId[]; focusable?: boolean }) {
+export function BadgeEmblems({ ids, focusable = false }: { ids: BadgeId[]; focusable?: boolean }) {
   if (ids.length === 0) return null;
   return (
-    <span className="badgenames">
-      {ids.map((id, i) => (
-        <span key={id} className="badgename">
-          {i > 0 ? <span className="badgesep" aria-hidden="true"> · </span> : null}
-          <Tip text={badgeInfo(id).rule} focusable={focusable}>
-            <span>{badgeInfo(id).name}</span>
+    <span className="badgeemblems">
+      {ids.map((id) => {
+        const info = badgeInfo(id);
+        return (
+          <Tip key={id} text={`${info.name}. ${info.rule}`} focusable={focusable}>
+            <Emblem id={id} tip={false} />
           </Tip>
-          {i < ids.length - 1 ? " " : null}
-        </span>
-      ))}
+        );
+      })}
     </span>
   );
 }

@@ -39,13 +39,14 @@ export function PoolDepth({ view, views, pool, oracle, width }: { view: Strategy
   const pad = (hi0 - lo0) * 0.2 || oracle * 0.05;
   const lo = lo0 - pad;
   const hi = hi0 + pad;
-  const H = 230;
-  const top = 24;
-  const bottom = 44;
+  const H = 292;
+  const top = 26;
+  const bottom = 86;
   const cols = Math.floor(width / PITCH);
   const rows = Math.floor((H - bottom - top) / PITCH);
   const priceAt = (c: number) => lo + ((c + 0.5) / cols) * (hi - lo);
-  const xOf = (p: number) => Math.max(0, Math.min(cols - 1, Math.round(((p - lo) / (hi - lo)) * cols - 0.5))) * PITCH + PITCH / 2;
+  const colOf = (p: number) => Math.max(0, Math.min(cols - 1, Math.round(((p - lo) / (hi - lo)) * cols - 0.5)));
+  const xOf = (p: number) => colOf(p) * PITCH + PITCH / 2;
   const depth = (p: number, mine: boolean | null) => all.filter((r) => (mine === null || (r.id === view.id) === mine) && p >= r.lo && p < r.hi).reduce((n, r) => n + r.L, 0);
   const totals = Array.from({ length: cols }, (_, c) => depth(priceAt(c), null));
   const maxL = Math.max(...totals) || 1;
@@ -66,16 +67,33 @@ export function PoolDepth({ view, views, pool, oracle, width }: { view: Strategy
   return (
     <svg className="dots" width="100%" viewBox={`0 0 ${width} ${H}`} style={{ maxWidth: width }} role="img" aria-label={`Liquidity in the Poolsmith pool by price, from ${usdp(lo0)} to ${usdp(hi0)}; ${pool !== null ? `the pool trades at ${usdp(pool)} and ` : ""}Chainlink reads ${usdp(oracle)}`}>
       {dots}
+      {/* the pool's price: a line of filled dots, labelled at the top */}
       {px !== null && pool !== null ? (
         <>
-          {Array.from({ length: rows + 1 }, (_, k) => <circle key={`p${k}`} cx={px} cy={top - PITCH / 2 + k * PITCH} r={0.9} fill="var(--ink)" />)}
+          {Array.from({ length: rows + 1 }, (_, k) => <circle key={`p${k}`} cx={px} cy={top - PITCH / 2 + k * PITCH} r={1} fill="var(--ink)" />)}
           <text x={px} y={14} fontSize={12} textAnchor={anchor(px)} fill="var(--ink)" className="nn">{`Pool ${usdp(pool)}`}</text>
         </>
       ) : null}
-      <circle cx={ox} cy={foot + 6} r={3} fill="none" stroke="var(--ink)" />
-      <text x={ox} y={foot + 24} fontSize={12} textAnchor={anchor(ox)} fill="var(--muted)" className="nn">{`Chainlink ${usdp(oracle)}`}</text>
-      <text x={0} y={H - 2} fontSize={12} fill="var(--muted)" className="nn">{usdp(lo0)}</text>
-      <text x={width} y={H - 2} fontSize={12} textAnchor="end" fill="var(--muted)" className="nn">{usdp(hi0)}</text>
+      {/* Chainlink's price: a line of rings, labelled at the foot, so the two never read as one */}
+      {Array.from({ length: Math.ceil((rows + 1) / 2) }, (_, k) => <circle key={`o${k}`} cx={ox} cy={top - PITCH / 2 + k * 2 * PITCH} r={1.8} fill="none" stroke="var(--ink)" strokeWidth={0.8} />)}
+      <text x={ox} y={foot + 20} fontSize={12} textAnchor={anchor(ox)} fill="var(--ink)" className="nn">{`Chainlink ${usdp(oracle)}`}</text>
+      {/* the price axis, in its own row under the markers' labels */}
+      <line x1={0} x2={width} y1={foot + 32} y2={foot + 32} stroke="var(--line)" />
+      {[lo0, (lo0 + hi0) / 2, hi0].map((v, i) => (
+        <text key={i} x={i === 0 ? 0 : i === 2 ? width : xOf(v)} y={foot + 48} fontSize={12} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"} fill="var(--muted)" className="nn">{usdp(v)}</text>
+      ))}
+      {/* a small key, on its own row so it never sits over the dots */}
+      <g fontSize={12} fill="var(--muted)">
+        <circle cx={4} cy={H - 10} r={2.4} fill="var(--accent)" />
+        <text x={12} y={H - 6} fill="var(--ink)">{view.name}</text>
+        <circle cx={width * 0.3 + 4} cy={H - 10} r={1.8} fill="var(--ink)" fillOpacity={0.35} />
+        <text x={width * 0.3 + 12} y={H - 6}>Other strategies</text>
+        <circle cx={width * 0.68 + 4} cy={H - 10} r={1.2} fill="var(--ink)" />
+        <circle cx={width * 0.68 + 4} cy={H - 4} r={1.2} fill="var(--ink)" />
+        <text x={width * 0.68 + 12} y={H - 6}>Pool</text>
+        <circle cx={width * 0.84 + 4} cy={H - 9} r={2.2} fill="none" stroke="var(--ink)" strokeWidth={0.8} />
+        <text x={width * 0.84 + 12} y={H - 6}>Chainlink</text>
+      </g>
     </svg>
   );
 }

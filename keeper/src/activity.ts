@@ -41,6 +41,8 @@ export type ActivityRow = {
   /** Dollars per ETH: after a swap, or the middle of a moved band. Null where it means nothing. */
   price: number | null;
   strategyId: number | null;
+  /** For a swap, the fee it paid to the pool's liquidity, in dollars. */
+  feeUsd?: number;
   /** A move's new band, in dollars per ETH. */
   low?: number;
   high?: number;
@@ -65,6 +67,18 @@ export function timeAt(anchors: [number, number][], block: number): number {
   return Math.round(t0 + ((block - b0) * (t1 - t0)) / Math.max(1, b1 - b0));
 }
 
+/**
+ * The LP fee a swap paid, in dollars: charged on what the swapper paid in, at the swap's own fee, valued at the price
+ * after the swap when it is ETH. The Swap event's amounts leave out what the hook's afterSwap returns: Poolsmith's hook
+ * returns a delta only on an autopilot swap (the reward paid to the swapper for moving a band).
+ */
+export function swapFeeUsd(s: StoredSwap): number {
+  const a0 = Number(BigInt(s.amount0)) / 1e18;
+  const a1 = Number(BigInt(s.amount1)) / 1e6;
+  const paidIn = a0 < 0 ? -a0 * usdPerEth(s.sqrtPriceX96) : a1 < 0 ? -a1 : 0;
+  return (paidIn * s.fee) / 1e6;
+}
+
 export function swapRow(s: StoredSwap, time: number): ActivityRow {
   const eth = Number(BigInt(s.amount0)) / 1e18;
   return {
@@ -81,6 +95,7 @@ export function swapRow(s: StoredSwap, time: number): ActivityRow {
     usdc: Math.abs(Number(BigInt(s.amount1)) / 1e6),
     price: usdPerEth(s.sqrtPriceX96),
     strategyId: null,
+    feeUsd: swapFeeUsd(s),
   };
 }
 
@@ -172,11 +187,8 @@ export function stats24h(swaps: StoredSwap[], timeOfBlock: (block: number) => nu
   let count = 0;
   for (const s of swaps) {
     if (timeOfBlock(s.blockNumber) < now - 86_400) continue;
-    const a0 = Number(BigInt(s.amount0)) / 1e18;
-    const a1 = Number(BigInt(s.amount1)) / 1e6;
-    volume += Math.abs(a1);
-    const paidIn = a0 < 0 ? -a0 * usdPerEth(s.sqrtPriceX96) : -a1;
-    fees += (paidIn * s.fee) / 1e6;
+    volume += Math.abs(Number(BigInt(s.amount1)) / 1e6);
+    fees += swapFeeUsd(s);
     count++;
   }
   return { volume24h: volume, fees24h: fees, swaps24h: count };

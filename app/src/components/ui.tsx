@@ -11,7 +11,7 @@ import type { StrategyView } from "@/lib/stats";
 import type { StrategyRecord } from "@/lib/world";
 import { NO_DEPOSIT, NO_PRICE } from "@/lib/live-words";
 import { Portrait, StageCanvas } from "./art";
-import { BadgeNames } from "./Badges";
+import { BadgeEmblems } from "./Badges";
 import { strategyBadges } from "@/lib/badges";
 import { sgn } from "@/lib/copy";
 
@@ -332,7 +332,7 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
         name
       )}
       <span className="sid">#{view.id}</span>
-      {badges && now !== undefined ? <BadgeNames ids={strategyBadges(view, now)} /> : null}
+      {badges && now !== undefined ? <BadgeEmblems ids={strategyBadges(view, now)} /> : null}
       {copyLine && original ? <span className="sub">Copy of #{original.id}</span> : null}
     </>
   );

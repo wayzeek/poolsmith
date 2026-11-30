@@ -51,6 +51,19 @@ for (const [chainId, name] of Object.entries(files)) {
       if (receipt?.blockNumber) dep.deployBlock = Number(BigInt(receipt.blockNumber));
     } catch {}
   }
+  // Names for Poolsmith's own wallets (the keeper, the testnet trader) live in their own file, so a redeploy that
+  // rewrites the deployment file cannot drop them.
+  const labels = join(root, "deployments", `labels-${name}`);
+  if (existsSync(labels)) {
+    try {
+      const w = JSON.parse(readFileSync(labels, "utf8")).wallets;
+      if (w && typeof w === "object" && !Array.isArray(w)) {
+        dep.wallets = Object.fromEntries(Object.entries(w).filter(([k, v]) => typeof k === "string" && typeof v === "string"));
+      } else console.warn(`prepare-data: ${labels} has no wallets object; skipping labels`);
+    } catch (e) {
+      console.warn(`prepare-data: could not read ${labels}: ${e.message}; skipping labels`);
+    }
+  }
   out[chainId] = dep;
 }
 const gen = join(app, "src", "generated");

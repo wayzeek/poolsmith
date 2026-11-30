@@ -10,6 +10,9 @@ export type Deployment = {
   usdc: Address;
   poolManager: Address;
   swapRouter?: Address;
+  /** Poolsmith's own wallets on this chain, by address, with the name the activity list shows (the keeper, the testnet
+   * trader); from deployments/labels-<chain>.json, merged in by prepare-data. */
+  wallets?: Record<string, string>;
   /** The PoolAligner the keeper trades through to keep the pools near the oracle price, if the deployment file records it. */
   poolAligner?: Address;
   ethUsdFeed?: Address;

@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { explorerOf } from "@/lib/chains";
-import { usd } from "@/lib/copy";
+import { num, usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { useDeployment, useRegistry, useWorld } from "@/lib/hooks";
-import { agoText } from "@/lib/meta";
 import { usePoolActivity, usePoolStats, type ActivityFilter, type ActivityRow } from "@/lib/pool-activity";
 import { Portrait } from "./art";
 import { M, Stat } from "./ui";
@@ -27,7 +26,7 @@ export function PoolStatsRow({ pool, oracle, tvl }: { pool: number | null; oracl
       <Stat label="Pool price"><M>{pool !== null ? usd(pool) : "n/a"}</M></Stat>
       <Stat label="Chainlink"><M>{usd(oracle)}</M></Stat>
       <Stat label="Volume, 24h"><M>{stats ? usd(stats.volume24h) : "n/a"}</M></Stat>
-      <Stat label="Fees, 24h"><M>{stats ? usd(stats.fees24h, 2) : "n/a"}</M></Stat>
+      <Stat label="LP fees, 24h"><M>{stats ? usd(stats.fees24h, 2) : "n/a"}</M></Stat>
       <Stat label="In the pool"><M>{usd(tvl)}</M></Stat>
     </div>
   );
@@ -58,7 +57,7 @@ export function PoolActivity({ strategyId }: { strategyId: number }) {
         <>
           <table className="dense stack activity">
             <thead>
-              <tr><th>When</th><th>Type</th><th className="r">ETH</th><th className="r">USDC</th><th className="r">Price</th><th className="by">By</th></tr>
+              <tr><th>When</th><th>Type</th><th className="r">ETH</th><th className="r">USDC</th><th className="r">Price</th><th className="r">LP fee</th><th className="by">By</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => <Row key={`${r.blockNumber}:${r.logIndex}`} r={r} />)}
@@ -77,46 +76,70 @@ export function PoolActivity({ strategyId }: { strategyId: number }) {
   );
 }
 
+/** "12s", "3m", "2h", "5d": short enough never to be cut, the exact time is on hover. */
+function shortAgo(seconds: number): string {
+  const s = Math.max(1, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86_400)}d`;
+}
+
+const feeText = (fee: number | undefined) => (fee === undefined ? "" : fee < 0.01 ? "<$0.01" : usd(fee, 2));
+
 function Row({ r }: { r: ActivityRow }) {
   const { chainId, deployment } = useDeployment();
   const world = useWorld();
   const reg = useRegistry();
   const base = explorerOf(chainId);
   const now = world.data?.now ?? Math.floor(Date.now() / 1000);
-  const when = `${agoText(Math.max(1, now - r.time))} ago`;
+  const when = shortAgo(now - r.time);
+  const exact = new Date(r.time * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const view = r.strategyId !== null ? world.data?.views.find((v) => v.id === r.strategyId) : undefined;
   const isSmith = !!world.data?.views.some((v) => v.smith.toLowerCase() === r.who.toLowerCase());
-  const nameOf = (a: string | undefined) =>
-    !a || !deployment ? null : a.toLowerCase() === deployment.poolAligner?.toLowerCase() ? "Price aligner" : a.toLowerCase() === deployment.zapper.toLowerCase() ? "Zapper" : null;
-  // The account behind the row; a swap through one of Poolsmith's own contracts also says which.
+  // Poolsmith's own wallets and contracts by name; the names live in the deployment file, not here.
+  const wallets = Object.fromEntries(Object.entries(deployment?.wallets ?? {}).map(([a, n]) => [a.toLowerCase(), n]));
+  const nameOf = (a: string | undefined) => {
+    if (!a || !deployment) return null;
+    const k = a.toLowerCase();
+    return wallets[k] ?? (k === deployment.poolAligner?.toLowerCase() ? "Price aligner" : k === deployment.zapper.toLowerCase() ? "Zapper" : null);
+  };
   const known = nameOf(r.who);
   const who = known ?? shortAddress(r.who);
   const via = r.via && r.via.toLowerCase() !== r.who.toLowerCase() ? nameOf(r.via) : null;
-  const amount = (n: number, d: number) => (n ? n.toFixed(d) : "");
+  // Four decimals of ETH and two of USDC; an amount too small to show says so rather than reading as zero.
+  const eth = !r.eth ? "" : r.eth < 0.00005 ? "<0.0001" : r.eth.toFixed(4);
+  const usdc = !r.usdc ? "" : r.usdc < 0.005 ? "<0.01" : num(r.usdc, 2);
+  const isSwap = r.kind === "buy" || r.kind === "sell";
+  const fee = isSwap ? feeText(r.feeUsd) : "";
   const type = (
     <>
       <span className={r.kind === "move" ? "actmove" : undefined}>{KIND[r.kind]}</span>
       {view ? (
         <>
-          {" · "}
-          <Link className="muted" href={`/strategies/${view.id}`}>{reg.name(view)}</Link>
+          {" "}
+          <Link className="muted actstrat" href={`/strategies/${view.id}`}>{reg.name(view)}</Link>
         </>
       ) : null}
     </>
   );
   const facts = [
-    r.eth ? `${amount(r.eth, 4)} ETH` : null,
-    r.usdc ? `${amount(r.usdc, 2)} USDC` : null,
+    eth ? `${eth} ETH` : null,
+    usdc ? `${usdc} USDC` : null,
     r.kind === "move" && r.low && r.high ? `band ${usd(r.low)} to ${usd(r.high)}` : r.price ? `at ${usd(r.price)}` : null,
+    fee ? `LP fee ${fee}` : null,
     via ? `${who} via ${via}` : who,
   ].filter(Boolean).join(" · ");
   return (
     <tr className={r.kind === "move" ? "moverow" : undefined}>
-      <td className="cname">{base ? <a className="link" href={`${base}/tx/${r.tx}`} target="_blank" rel="noopener">{when}</a> : when}</td>
+      <td className="cname">
+        {base ? <a className="link nn" href={`${base}/tx/${r.tx}`} target="_blank" rel="noopener" title={exact}>{when}</a> : <span className="nn" title={exact}>{when}</span>}
+      </td>
       <td className="ckey">{type}</td>
-      <td className="r nn">{amount(r.eth, 4)}</td>
-      <td className="r nn">{amount(r.usdc, 2)}</td>
+      <td className="r nn">{eth}</td>
+      <td className="r nn">{usdc}</td>
       <td className="r nn">{r.price ? usd(r.price) : ""}</td>
+      <td className="r nn">{fee}</td>
       <td className="by" title={via ? `Through the ${via.toLowerCase()}` : undefined}>
         {isSmith ? (
           <Link className="bycell" href={`/smiths/${r.who}`}>
@@ -126,7 +149,7 @@ function Row({ r }: { r: ActivityRow }) {
         ) : base && !known ? (
           <a className="nn link" href={`${base}/address/${r.who}`} target="_blank" rel="noopener">{who}</a>
         ) : (
-          <span className={known ? undefined : "nn"}>{who}</span>
+          <span>{who}</span>
         )}
       </td>
       <td className="mfacts">{facts}</td>

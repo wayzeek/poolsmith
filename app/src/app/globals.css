@@ -434,12 +434,10 @@ td.r .inl{margin-left:6px}
 .pricefield .note{display:block;margin-top:6px}
 
 /* badges: pixel emblems, never capsules */
-.badgenames{margin-left:12px;font-size:15px;line-height:22px;font-weight:400;font-family:inherit;color:var(--ink)}
-.badgename{display:inline;white-space:nowrap}
-.badgename .tip{display:inline-block;cursor:help}
-.nameline{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:0}
-.nameline .badgenames{margin-left:12px}
-.badgesep{color:var(--muted)}
+.badgeemblems{display:inline-flex;align-items:center;gap:6px;margin-left:10px;vertical-align:middle;line-height:0}
+.badgeemblems .tip{display:inline-flex;cursor:help}
+.nameline{display:flex;flex-wrap:wrap;align-items:center;column-gap:0}
+.nameline .badgeemblems{margin-left:12px}
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s3)}
 .shelfitem{display:flex;gap:var(--s2);align-items:center}
 .shelfitem .note{max-width:220px}
@@ -755,14 +753,17 @@ td.mfacts{display:none}
 /* ---- pool activity ---- */
 .poolstats{margin:0 0 var(--s3)}
 table.activity{width:100%;table-layout:fixed}
-table.activity th:nth-child(1),table.activity td:nth-child(1){width:140px}
-table.activity th:nth-child(2),table.activity td:nth-child(2){width:auto}
-table.activity th:nth-child(3),table.activity td:nth-child(3){width:78px}
+/* fixed widths for the figures, so nothing is cut at 1280px and up; the type takes the rest and may wrap */
+table.activity th:nth-child(1),table.activity td:nth-child(1){width:44px}
+table.activity th:nth-child(3),table.activity td:nth-child(3){width:76px}
 table.activity th:nth-child(4),table.activity td:nth-child(4){width:84px}
-table.activity th:nth-child(5),table.activity td:nth-child(5){width:78px}
-table.activity th.by,table.activity td.by{width:156px;padding-left:var(--s3)}
-table.activity td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.activity th:nth-child(5),table.activity td:nth-child(5){width:76px}
+table.activity th:nth-child(6),table.activity td:nth-child(6){width:72px}
+table.activity th.by,table.activity td.by{width:132px;padding-left:var(--s2)}
+table.activity td{white-space:nowrap}
+table.activity td.ckey{white-space:normal}
 table.activity td:nth-child(2) a{text-decoration:none}
+.actstrat{display:block}
 .actmove{color:var(--accent)}
 .bycell{display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
 .bycell .portrait canvas.px{width:calc(var(--w)*1px)!important;height:calc(var(--h)*1px)!important}
@@ -771,5 +772,6 @@ table.activity td:nth-child(2) a{text-decoration:none}
   table.activity{table-layout:auto}
   table.activity td{white-space:normal}
   table.activity td.ckey{font-size:15px;line-height:22px;text-align:right}
+  .actstrat{display:inline;font-size:inherit}
   .poolfeed{margin-top:var(--s4)}
 }

@@ -46,6 +46,9 @@ test("a swap that takes ETH out is a buy, one that pays ETH in is a sell, amount
   assert.equal(buy.usdc, 1000);
   assert.ok(Math.abs(buy.price! - 2000) < 0.01);
   assert.equal(swapRow(swap(1, -0.5, 1000), 0).kind, "sell");
+  // 1 ETH sold at $2,000 with a 0.1% fee pays $2; 0.5 ETH bought with $1,000 at 0.05% pays $0.50
+  assert.ok(Math.abs(swapRow(swap(1, -1, 2000, 2000, 1000), 0).feeUsd! - 2) < 1e-6);
+  assert.ok(Math.abs(swapRow(swap(1, 0.5, -1000, 2000, 500), 0).feeUsd! - 0.5) < 1e-6);
   assert.equal(swapRow(swap(1, 0, -1), 0).kind, "buy", "a swap that moves no ETH is not called a sell");
   assert.equal(buy.who, "0x00000000000000000000000000000000000000aa", "without the transaction's sender, the swap's sender stands in");
   assert.equal(swapRow({ ...swap(1, 0.5, -1000), from: "0x00000000000000000000000000000000000000ee" }, 0).who, "0x00000000000000000000000000000000000000ee");

@@ -12,7 +12,7 @@ import { Tip } from "../Tip";
 import { BandDiagram, BandHistory, DotChart, type BandSpan } from "../DotChart";
 import { ReplayWeeks } from "../ReplayWeeks";
 import { Moves } from "../Moves";
-import { BadgeNames } from "../Badges";
+import { BadgeEmblems } from "../Badges";
 import { strategyBadges } from "@/lib/badges";
 import { AddressLink, Loading, LoadError, M, Row, Signed, SmithLink, Stat, StateBlock, StrategyName } from "../ui";
 import { CUT_RULE, usd } from "@/lib/copy";
@@ -131,7 +131,7 @@ function Detail({ view, now, tab, page, rebalances, worldPrices }: { view: NonNu
                   <h1>
                     <StrategyName view={view} />
                   </h1>
-                  <BadgeNames ids={strategyBadges(view, now)} focusable />
+                  <BadgeEmblems ids={strategyBadges(view, now)} focusable />
                 </div>
                 <p className="byline">
                   <span>{kindOf(c)} · by</span>
@@ -235,7 +235,6 @@ function Detail({ view, now, tab, page, rebalances, worldPrices }: { view: NonNu
           {page === "activity" ? (
             <aside className="aside poolaside" aria-label="The pool by price">
               <PoolDepth view={view} views={allViews} pool={poolUsd} oracle={price} width={colsW && colsW < 900 ? lw : 380} />
-              <p className="say">{`${title}'s money is the blue at the top of each column.`}</p>
               <div className="hide-m" id="panel" style={{ marginTop: "var(--s4)" }}>
                 <ActionPanel key={`${view.id}-${tab}`} view={view} initialTab={tab} />
               </div>
