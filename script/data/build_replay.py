@@ -3,11 +3,11 @@ continuous timeline. The three demo strategies' settings are derived once, from 
 the first week, so nothing is fitted to the replay itself.
 
 Inputs (data/):
-    eth-usd-2026-09-26-to-11-16.csv            Chainlink ETH/USD rounds on Ethereum (script/data/fetch_chainlink.py)
+    eth-usd-2026-09-26-to-11-30.csv            Chainlink ETH/USD rounds on Ethereum (script/data/fetch_chainlink.py)
     univ3-usdc-weth-500-<week>.csv             mainnet USDC/WETH 0.05% swaps, one file per week (script/data/fetch_swaps.py)
     univ3-usdc-weth-500-<week>.csv.blocks.csv  block timestamps every 1000 blocks, for interpolation
 
-Outputs (data/), named <name> = run-<from> for several weeks, or <from> for one:
+Outputs (data/), named <name> = run-<from> for several weeks, or <from> for one, unless --name gives it:
     replay-<name>.csv            timeline, one event per line in time order: t,kind,a,b,c,d
                                  kind 0: Chainlink round, a = ETH/USD answer (8 decimals)
                                  kind 1: mainnet swap, a = 1 if USDC went in (buying ETH) else 0,
@@ -16,6 +16,7 @@ Outputs (data/), named <name> = run-<from> for several weeks, or <from> for one:
     replay-<name>-settings.json  start time and price, week boundaries, and each strategy setting with how it was derived
 
 Usage: python3 -I script/data/build_replay.py --from 2026-10-26 --weeks 3
+       python3 -I script/data/build_replay.py --from 2026-10-26 --weeks 5 --name run-2026-10-26-5w
        python3 -I script/data/build_replay.py --select
 
 --select applies the week-selection rule and builds nothing: a sideways week is a full Monday-to-Monday week whose net
@@ -24,7 +25,7 @@ prints every full week in the history with its move and that volatility, and nam
 week is only tested when the history holds its whole 30-day window and the whole week, each to within an hour (the
 feed updates at least hourly).
 """
-USAGE = "build_replay.py --from <monday> [--weeks N] | --select"
+USAGE = "build_replay.py --from <monday> [--weeks N] [--name <name>] | --select"
 
 
 import bisect
@@ -36,7 +37,7 @@ import os
 import sys
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "data")
-HISTORY = "eth-usd-2026-09-26-to-11-16.csv"
+HISTORY = "eth-usd-2026-09-26-to-11-30.csv"
 TICK_SPACING = 2
 WEEK_SECONDS = 7 * 86400
 HISTORY_DAYS = 30
@@ -106,6 +107,8 @@ def main():
     week = args[args.index("--from") + 1]
     weeks = int(args[args.index("--weeks") + 1]) if "--weeks" in args else 1
     name = f"run-{week}" if weeks > 1 else week
+    if "--name" in args:
+        name = args[args.index("--name") + 1]
     start = int(datetime.datetime.fromisoformat(week).replace(tzinfo=datetime.UTC).timestamp())
     boundaries = [start + k * WEEK_SECONDS for k in range(weeks + 1)]
     end = boundaries[-1]
