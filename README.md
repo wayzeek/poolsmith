@@ -106,7 +106,7 @@ The app is live at **[poolsmith.xyz](https://poolsmith.xyz)** on Unichain Sepoli
 | --- | --- |
 | PoolsmithHook | [`0x2E839451833dBCdFD7B4A61B50cB0f5FbE816Ae4`](https://sepolia.uniscan.xyz/address/0x2E839451833dBCdFD7B4A61B50cB0f5FbE816Ae4) |
 | PoolsmithVault | [`0xaD9a595021630A5FabBc381459e958Ea0467978B`](https://sepolia.uniscan.xyz/address/0xaD9a595021630A5FabBc381459e958Ea0467978B) |
-| PoolsmithZapper | [`0xA29A1631ed04e3EB0DBc47338Cf122eD915d5b38`](https://sepolia.uniscan.xyz/address/0xA29A1631ed04e3EB0DBc47338Cf122eD915d5b38) |
+| PoolsmithZapper | [`0x27A94FB522728A2e35FFc3732d32Ecc72813b8C4`](https://sepolia.uniscan.xyz/address/0x27A94FB522728A2e35FFc3732d32Ecc72813b8C4) |
 
 To run it yourself you need Foundry, Node 22 and pnpm:
 
@@ -120,7 +120,7 @@ pnpm app          # http://localhost:3000, against the Sepolia deployment
 <details>
 <summary><b>Under the hood: the contracts, the keeper and a local demo</b></summary>
 
-`PoolsmithVault` holds every strategy's positions in the one pool: a slice spread across every price, a main position around the current price, and a smaller one for leftover tokens, the layout Charm Alpha Vaults uses. It tracks each depositor's result against holding and settles the smith's cut when they withdraw. `PoolsmithZapper` lets you deposit or withdraw with a single token, and checks the swap it makes against Chainlink's price. Every address is in [`deployments/unichain-sepolia.json`](deployments/unichain-sepolia.json), and the reasoning behind each choice is in [docs/design.md](docs/design.md).
+`PoolsmithVault` holds every strategy's positions in the one pool: a slice spread across every price, a main position around the current price, and a smaller one for leftover tokens, the layout Charm Alpha Vaults uses. It tracks each depositor's result against holding and settles the smith's cut when they withdraw. `PoolsmithZapper` lets you deposit or withdraw with a single token in a single transaction (USDC is spent through a permit signature, so there is no separate approval transaction), and checks the swap it makes against Chainlink's price. Every address is in [`deployments/unichain-sepolia.json`](deployments/unichain-sepolia.json), and the reasoning behind each choice is in [docs/design.md](docs/design.md).
 
 `pnpm service` runs the helper process behind the live app. It reads the vault's history for the app's charts, moves strategies when their rules allow it (any wallet could do this job), and on testnet replays the mainnet trades and keeps the pool's price in line with Chainlink, since testnet has no arbitrageurs. The app works without it too, reading straight from the chain.
 
@@ -137,7 +137,7 @@ forge script script/LocalDemo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast 
 pnpm app
 ```
 
-To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`, then `script/DeployOutsidePool.s.sol` for the outside pool and zapper.
+To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`, then `script/DeployOutsidePool.s.sol` for the outside pool and zapper. `script/DeployZapper.s.sol` replaces the zapper alone.
 
 </details>
 
