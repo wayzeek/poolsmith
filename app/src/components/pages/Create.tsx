@@ -123,7 +123,7 @@ function Inner() {
   const [advOpen, setAdvOpen] = useState(false);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
-  const [token, setToken] = useState<PayToken>("ETH");
+  const [token, setToken] = useState<PayToken>("USDC");
   const [seedText, setSeedText] = useState("");
   const leftRef = useRef<HTMLFieldSetElement>(null);
   const leftW = useWidth(leftRef);
@@ -256,7 +256,7 @@ function Inner() {
     setAdvOpen(false);
     setName("");
     setNameTouched(false);
-    setToken("ETH");
+    setToken("USDC");
     setSeedText("");
     setSwapped(null);
     setForm(formFromConfig(PRESETS.balanced.config));

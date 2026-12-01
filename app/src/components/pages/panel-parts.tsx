@@ -212,8 +212,8 @@ export function TokenBox({
 }
 
 const TOKENS: { token: PayToken; name: string }[] = [
-  { token: "ETH", name: "Ether" },
   { token: "USDC", name: "USD Coin" },
+  { token: "ETH", name: "Ether" },
 ];
 
 /**

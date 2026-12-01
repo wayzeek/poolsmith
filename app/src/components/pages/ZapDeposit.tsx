@@ -43,7 +43,7 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
   const sl = useSlippage();
   const slip = sl.text;
 
-  const [token, setToken] = useState<PayToken>("ETH");
+  const [token, setToken] = useState<PayToken>("USDC");
   const mode = token === "USDC" ? "usdc" : "eth";
   const isUsdc = token === "USDC";
   const text = amounts[mode];

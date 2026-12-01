@@ -81,7 +81,7 @@ function WithdrawTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode
   const wd = Math.max(0, Math.min(100, Math.floor(Number(wdText) || 0)));
   const sl = useSlippage();
   const slip = sl.text;
-  const [receive, setReceive] = useState<Receive>("ETH");
+  const [receive, setReceive] = useState<Receive>("USDC");
   const p = positions.data?.get(view.id) ?? null;
   const a = account.data;
   const m = market.data;
@@ -218,7 +218,7 @@ function WithdrawTab({ view, tabs }: { view: StrategyView; tabs: React.ReactNode
       <div className="field" role="group" aria-labelledby="receive-in">
         <span className="lbl" id="receive-in">Receive in</span>
         <div className="shares">
-          {(["ETH", "USDC", "Both"] as const).map((v) => (
+          {(["USDC", "ETH", "Both"] as const).map((v) => (
             <button key={v} onClick={() => setReceive(v)} aria-pressed={receive === v}>
               {v}
             </button>
