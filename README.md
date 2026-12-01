@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://poolsmith.xyz"><b>poolsmith.xyz</b></a> · <a href="docs/design.md">Design doc</a> · <a href="#try-it">Try it</a>
+  <a href="https://poolsmith.xyz"><b>poolsmith.xyz</b></a> · <a href="docs/design.md">Design doc</a> · <a href="#try-it">Try it</a> · <a href="https://github.com/wayzeek/poolsmith/actions/workflows/ci.yml"><img src="https://github.com/wayzeek/poolsmith/actions/workflows/ci.yml/badge.svg" alt="CI" align="center"></a>
 </p>
 
 About half of Uniswap v3 LPs did worse than if they had simply held their two tokens (Topaz Blue and Bancor, 17 pools, 2021). Providing liquidity well takes skill and constant attention, so most people hand it to a managed vault instead, and then they are trusting a person who can change the strategy whenever they like and is paid whether depositors win or lose. In November 2025 Stream Finance lost about $93M on one outside manager's calls.
@@ -12,9 +12,17 @@ Poolsmith is a market of LP strategies with no manager. An expert, a **smith**, 
 
 All of it is onchain. The rules, every strategy's record and every payout to a smith live in the contracts, so anyone can check them, and no server or person can change them.
 
+<p align="center">
+  <img src="docs/readme/strategies.png" alt="poolsmith.xyz: the strategies on offer, each with its creator and its result against just holding" width="100%">
+</p>
+
 ## How it works
 
 A smith forges a strategy by choosing its rules: how wide its price range is, when the range moves to follow the price, how often it may move, how much of the money stays spread across every price, a small budget to pay for gas, and the smith's cut. Forging locks the rules and stamps them with a **hallmark**, a fingerprint of those exact rules. Anyone who copies the rules gets the same hallmark, marked as a copy, with a fresh record.
+
+<p align="center">
+  <img src="docs/readme/forge.png" alt="Forging a strategy: the rules, a replay of the band on real ETH prices, and the locked summary" width="100%">
+</p>
 
 Every strategy lives in one shared ETH/USDC pool on Uniswap v4, and **the Poolsmith hook is what makes "no manager" enforceable**:
 
@@ -22,18 +30,44 @@ Every strategy lives in one shared ETH/USDC pool on Uniswap v4, and **the Poolsm
 | --- | --- |
 | `beforeInitialize` | Only the vault can open the pool, so nobody picks its starting price. |
 | `beforeAddLiquidity`, `beforeRemoveLiquidity` | Only the vault can provide liquidity, so every position in the pool is a strategy with locked rules. |
-| `beforeSwap` | Every swap pays Uniswap Labs' VolatilePair fee, which rises when the price runs, so arbitrageurs pay LPs more. |
+| `beforeSwap` | Every swap pays a fee built on Uniswap Labs' VolatilePair design, which rises when the price runs, so arbitrageurs pay LPs more. |
 | `afterSwap` | A swap can name strategies that are due to move. The hook moves them inside that swap and pays the swapper from their gas budgets, so rebalancing rides on ordinary trading. |
 | `beforeDonate` | Donations are refused, so nobody can pad a strategy's record. |
 
 Anyone can also ask the vault to move a strategy directly. Either way it moves only when its own rules allow it and the pool's price agrees with Chainlink's. The hook has no owner, no settings anyone can change and no way to upgrade it.
 
+```mermaid
+flowchart LR
+  Smith -- "forges locked rules" --> Vault[PoolsmithVault]
+  Depositor -- "USDC or ETH" --> Zapper[PoolsmithZapper] --> Vault
+  Vault -- "the only LP allowed" --> Pool[Uniswap v4 ETH/USDC pool]
+  Swapper -- "swaps, naming due strategies" --> Pool
+  Pool <--> Hook[PoolsmithHook]
+  Hook -- "re-centres due strategies" --> Vault
+  Hook -- "gas reward from their budgets" --> Swapper
+  Zapper -- "swaps part of the deposit" --> Outside[Outside ETH/USDC pool]
+  Chainlink -- "ETH/USD, USDC/USD" --> Vault
+```
+
 When you withdraw, the vault compares what you get with what holding the same ETH and USDC would be worth. If you are ahead, the smith takes their cut of the difference. If you are behind, they get nothing, and they have to win back your earlier losses before they earn again.
 
 <p align="center">
-  <img src="docs/readme/strategy.png" alt="A strategy page: its record against holding and the deposit panel" width="74%">
-  <img src="docs/readme/strategy-phone.png" alt="The same strategy page on a phone" width="24%">
+  <img src="docs/readme/strategy.png" alt="A strategy page: what $1,000 at launch would be worth against just holding, and the deposit panel" width="100%">
 </p>
+
+## How it compares
+
+Managed LP vaults such as Arrakis, Gamma and Charm already move liquidity for you. Poolsmith changes who you are trusting.
+
+| | Managed LP vault | Poolsmith |
+| --- | --- | --- |
+| Where the liquidity sits | A manager decides, and can change the strategy at any time | Fixed by rules locked at forging; nobody can change them |
+| When the strategist is paid | Usually a cut of trading fees, whether or not you beat holding | Only on your gain over holding, after earlier losses are won back |
+| Who rebalances | The manager or their keeper | Any wallet, or any swap, only when the rules allow and the price agrees with Chainlink. Today Poolsmith's own helper makes most moves |
+| What the track record means | One vault's history, even if its strategy changed | One exact set of rules; copies get the same hallmark and a fresh record |
+| Who else can LP in the pool | Anyone | Nobody: the hook only lets the vault add liquidity |
+
+Bunni v2 and Arrakis's v4 modules also automate liquidity through hooks, but they are built around a pool's settings or a manager. What Poolsmith adds is a strategy as a published, unchangeable rule set from one smith, paid only on gains over holding, with its rebalancing paid for inside ordinary swaps.
 
 ## Does it work?
 
@@ -106,6 +140,12 @@ pnpm app
 To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --account <keystore> --sender <address> --broadcast`, then `script/DeployOutsidePool.s.sol` for the outside pool and zapper.
 
 </details>
+
+## Tests and safety
+
+`forge test` runs 114 tests, and CI runs them on every push along with the app's and the keeper's own tests. They include fuzz tests on the royalty, share and rounding maths, integration tests against a real v4 PoolManager for forging, depositing, swapping, moving and withdrawing, and an invariant suite that checks, after random sequences of deposits, withdrawals, swaps, moves and claims, that the vault's books match the PoolManager, shares add up, the hook holds nothing and no tokens are left loose.
+
+The contracts are unaudited and deployed only on testnet. Nobody holds an admin key: the hook and the vault have no owner, no settings and no upgrade path. The one outside dependency is Chainlink. A stale or failing feed stops strategies from moving, and it can never block a withdrawal: if the feed misses two of its normal updates in a row, you still withdraw and the smith takes no cut.
 
 ## What's next
 
