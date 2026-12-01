@@ -37,7 +37,7 @@ When you withdraw, the vault compares what you get with what holding the same ET
 
 ## Does it work?
 
-We replayed the three demo strategies through every Chainlink ETH/USD update and every swap on the mainnet USDC/WETH 0.05% pool from 26 October to 30 November 2026, scaled to Poolsmith's size, with their settings fixed from the 30 days before. Each figure is the result against holding the same deposit untouched.
+I replayed the three demo strategies through every Chainlink ETH/USD update and every swap on the mainnet USDC/WETH 0.05% pool from 26 October to 30 November 2026, scaled to Poolsmith's size, with their settings fixed from the 30 days before. Each figure is the result against holding the same deposit untouched.
 
 | Strategy | Range | 26 Oct | 2 Nov | 9 Nov | 16 Nov | 23 Nov | All five weeks | Fees earned |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -109,7 +109,7 @@ To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --accoun
 
 ## What's next
 
-**Tokenized stocks.** Stock tokens on Robinhood Chain passed $1B of swaps on Uniswap within about seven weeks of launch (Crypto Briefing), while users held only about $13M of them in the first weeks (a Bernstein-cited report, via Tokenist): they trade far more than they are held. A stock's price is set on its exchange, so onchain LPs mostly trade against people who already know it, which is the loss an oracle check and the VolatilePair fee push back on once stock price feeds are wired in. Those pieces exist: Chainlink publishes tokenized-equity feeds, and Uniswap has launched VolatilePair on Robinhood Chain, starting with ETH/USDG. Issuers could let smiths compete to run their stock's liquidity under rules nobody can change, and weekend gaps, when a stock reopens at a different price, could become one more rule smiths compete on.
+**Tokenized stocks.** Stock tokens on Robinhood Chain passed $1B of swaps on Uniswap within about seven weeks of launch (Crypto Briefing), while users held only about $13M of them in the first weeks (a Bernstein-cited report, via Tokenist): they trade far more than they are held. A stock's price is set on its exchange, so onchain LPs mostly trade against people who already know it, which is the loss an oracle check and the VolatilePair fee push back on once stock price feeds are wired in. Those pieces exist: Chainlink publishes tokenized-equity feeds, and Uniswap has launched VolatilePair on Robinhood Chain, starting with ETH/USDG. Issuers could let smiths compete to run their stock's liquidity under rules nobody can change, and weekend gaps, when a stock reopens at a different price, could become one more rule smiths compete on. On Elysium, a chain that settles to Hyperliquid's HyperEVM, the hook could read Hyperliquid's stock prices directly, so its price check keeps working on weekends while stock exchanges are closed.
 
 **Morpho, for liquidity.** On Morpho, depositors pick a curator's vault instead of choosing loans themselves. On Poolsmith they pick a smith's strategy instead of managing positions, with one difference: a Morpho curator keeps steering, while a smith sets the rules once and lets go. Next come curators who spread deposits across strategies they can't change, profiles for following the best smiths, and open modules for new strategy types and pairs.
 
@@ -123,4 +123,4 @@ To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --accoun
 
 The fee engine is Uniswap Labs' VolatilePair code from [Uniswap/v4-hooks-public](https://github.com/Uniswap/v4-hooks-public) at commit `e354058` (MIT, audited by OpenZeppelin). Its fee libraries and HookMiner are vendored unmodified in `src/vendor/` and credited in [`src/vendor/uniswap-volatile/README.md`](src/vendor/uniswap-volatile/README.md); `PoolsmithHook` reimplements the upstream per-block state machine as an immutable hook. The position pattern follows Charm Alpha Vaults and the split between vault and hook follows Bunni v2. The contracts build on Uniswap v4-core and v4-periphery, Solady, OpenZeppelin Contracts and forge-std.
 
-All Poolsmith code was written for this project, and none is copied from the incubator's workshops or curriculum. Released under the [MIT licence](LICENSE).
+All Poolsmith code was written for this project, and none is copied from the Uniswap Hook Incubator's workshops or curriculum. Released under the [MIT licence](LICENSE).

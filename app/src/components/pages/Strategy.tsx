@@ -164,7 +164,7 @@ function Detail({ view, now, tab, page, rebalances, worldPrices }: { view: NonNu
             {page === "activity" ? (
               <>
                 <div className="early"><PoolStatsRow pool={poolUsd} oracle={price} tvl={allViews.reduce((n, x) => n + x.tvl, 0)} /></div>
-                <PoolActivity strategyId={view.id} />
+                <PoolActivity strategyId={view.id} name={reg.name(view)} />
               </>
             ) : (
               <>

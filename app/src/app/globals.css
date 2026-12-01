@@ -417,7 +417,8 @@ td.r .inl{margin-left:6px}
 .num1{white-space:nowrap}
 
 /* price-range picker */
-.quick{display:flex;gap:var(--s3);margin-bottom:var(--s2)}
+.quick{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3);margin-bottom:var(--s2)}
+.poolnote{margin:0 0 var(--s3)}
 .quick button,.quick .custom{background:none;border:0;padding:0 0 4px;font-size:15px;color:var(--muted);border-bottom:1px solid transparent;cursor:pointer}
 .quick .custom{cursor:default}
 .quick button:hover{color:var(--ink)}

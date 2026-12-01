@@ -14,7 +14,7 @@ const FILTERS: { key: ActivityFilter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "swaps", label: "Swaps" },
   { key: "liquidity", label: "Liquidity" },
-  { key: "strategy", label: "This strategy" },
+  { key: "strategy", label: "This strategy" }, // Shown as "<name> only" on the page.
 ];
 const KIND: Record<ActivityRow["kind"], string> = { buy: "Buy ETH", sell: "Sell ETH", deposit: "Deposit", withdraw: "Withdraw", forge: "Forged", move: "Band move" };
 
@@ -36,15 +36,16 @@ export function PoolStatsRow({ pool, oracle, tvl }: { pool: number | null; oracl
  * Everything that happens in the pool, newest first: swaps, and the vault's deposits, withdrawals, forges and band
  * moves, refreshed every ten seconds. Band moves are the blue rows. Older rows load on request.
  */
-export function PoolActivity({ strategyId }: { strategyId: number }) {
+export function PoolActivity({ strategyId, name }: { strategyId: number; name: string }) {
   const [filter, setFilter] = useState<ActivityFilter>("all");
   const q = usePoolActivity(filter, strategyId);
   const rows = q.rows;
   return (
     <section className="poolfeed" aria-label="Pool activity">
+      <p className="note poolnote">Every strategy shares this one pool, so this shows everything that happens in it.</p>
       <div className="quick" role="group" aria-label="Show">
         {FILTERS.map((f) => (
-          <button key={f.key} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>
+          <button key={f.key} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.key === "strategy" ? <><bdi>{name}</bdi> only</> : f.label}</button>
         ))}
       </div>
       {q.unavailable ? (
