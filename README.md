@@ -143,7 +143,7 @@ To deploy: `forge script script/Deploy.s.sol --rpc-url unichain_sepolia --accoun
 
 ## Tests and safety
 
-`forge test` runs 114 tests, and [CI](https://github.com/wayzeek/poolsmith/actions/workflows/ci.yml) runs them on every push along with the app's and the keeper's own tests. They include fuzz tests on the royalty, share and rounding maths, integration tests against a real v4 PoolManager for forging, depositing, swapping, moving and withdrawing, and an invariant suite that checks, after random sequences of deposits, withdrawals, swaps, moves and claims, that the vault's books match the PoolManager, shares add up, the hook holds nothing and no tokens are left loose.
+`forge test` runs 125 tests, and [CI](https://github.com/wayzeek/poolsmith/actions/workflows/ci.yml) runs them on every push along with the app's and the keeper's own tests. They include fuzz tests on the royalty, share and rounding maths, integration tests against a real v4 PoolManager for forging, depositing, swapping, moving and withdrawing, and an invariant suite that checks, after random sequences of deposits, withdrawals, swaps, moves and claims, that the vault's books match the PoolManager, shares add up, the hook holds nothing and no tokens are left loose.
 
 The contracts are unaudited and deployed only on testnet. Nobody holds an admin key: the hook and the vault have no owner, no settings and no upgrade path. The one outside dependency is Chainlink. A stale or failing feed stops strategies from moving, and it can never block a withdrawal: if the feed misses two of its normal updates in a row, you still withdraw and the smith takes no cut.
 
