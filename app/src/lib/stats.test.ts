@@ -163,13 +163,13 @@ test("every label carries the real id, so no name can pass for another strategy"
     reg(1, "0x1", false, "Active ETH"),
     reg(3, "0x2", false, " active eth"),
     reg(5, "0x5", false, "Safe ETH \u2055 #1"),
-    reg(6, "0x6", false, "Calm\u202E HTE"),
+    reg(6, "0x6", false, "Steady\u202E HTE"),
     reg(7, "0x7", false, "\u3164\u2800"),
   ]);
   assert.equal(labels.get(1), "Active ETH #1");
   assert.equal(labels.get(3), "active eth #3");
   assert.equal(labels.get(5), "Safe ETH \u2055 #1 #5");
-  assert.equal(labels.get(6), "Calm HTE #6");
+  assert.equal(labels.get(6), "Steady HTE #6");
   assert.equal(labels.get(7), "Unnamed strategy #7");
 });
 

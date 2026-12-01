@@ -354,10 +354,12 @@ export function useRegistry() {
       copiesOf: (v: StrategyView) => list.filter((o) => o.id !== v.id && o.hallmark.toLowerCase() === v.hallmark.toLowerCase()).length,
       /** The name as shown, without the id, for places that set the id apart. */
       name: (v: StrategyView) => displayName(v.name),
+      /** Whether another strategy shows the same name, so the id must come with it. */
+      ambiguous: (v: StrategyView) => list.some((o) => o.id !== v.id && displayName(o.name) === displayName(v.name)),
       /** The strategy this one copies, when it is a copy, with its display name. */
       original: (v: StrategyView) => {
         const o = originalOf(list, v);
-        return o ? { id: o.id, label: labels.get(o.id) ?? `${displayName(o.name)} #${o.id}` } : undefined;
+        return o ? { id: o.id, name: displayName(o.name), label: labels.get(o.id) ?? `${displayName(o.name)} #${o.id}` } : undefined;
       },
     };
   }, [views]);

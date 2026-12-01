@@ -408,6 +408,7 @@ details.adv .inner{margin-top:var(--s3)}
 .weekrows p+p{margin-top:4px}
 
 /* readability pass */
+.ethmove{display:block;font-size:13px;line-height:18px;color:var(--muted);white-space:nowrap}
 .sid{color:var(--ink);margin-left:6px;font-size:13px;line-height:18px;font-weight:400;white-space:nowrap}
 .cellflex .nm{display:inline}
 td .cellflex{flex-wrap:nowrap}
@@ -657,7 +658,7 @@ td.mfacts{display:none}
   .nav nav.open .sheetnet{cursor:default}
   .nav nav.open .sheetnet .link{font-size:17px}
   /* type: nothing smaller than reads comfortably on a phone */
-  .note,.field .help,.sub,details.why p,.vn,.row>.k,.bar .k{font-size:15px;line-height:22px}
+  .note,.field .help,.sub,.ethmove,details.why p,.vn,.row>.k,.bar .k{font-size:15px;line-height:22px}
   /* home: a short hero, so the first screen shows the pitch, the forge and the start of the list */
   .hero{display:block}
   .display{font-size:34px;line-height:38px}

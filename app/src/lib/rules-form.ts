@@ -113,7 +113,7 @@ export function parseForm(f: RuleForm): ParsedForm {
 /**
  * The starting points offered on Forge: the three strategies of the replay run (data/replay-run-2026-10-26-settings.json),
  * set from ETH's typical daily movement over the 30 days before the run (2.38%). Active is ±1 day of that movement
- * (234 ticks) and Calm ±1 week (610 ticks), the two ends of the demo.
+ * (234 ticks) and Steady ±1 week (610 ticks), the two ends of the demo.
  *
  * Balanced sits between them. A band's width grows with the square root of the time it covers, so the middle of ±1 day
  * and ±1 week is the geometric mean of the two widths, sqrt(234 x 610) = 377.8 ticks, taken as 376, the even number
@@ -128,7 +128,7 @@ export function parseForm(f: RuleForm): ParsedForm {
  */
 export const PRESETS = {
   calm: {
-    label: "Calm",
+    label: "Steady",
     from: "Steady ETH",
     line: "Wide band. Rarely needs to move.",
     config: { halfWidth: 610, trigger: 610, cooldown: 2747, maxRebalancesPerDay: 1, floorShareE6: 250000, keeperShareE6: 2, royaltyE6: 100000 } satisfies ConfigData,

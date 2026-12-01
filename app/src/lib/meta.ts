@@ -9,13 +9,13 @@ export const triggerPct = (c: ConfigData) => ticksToPct(c.trigger);
 
 /**
  * The preset a strategy's band is closest to, in the same words as the starting points on Forge: Active, Balanced or
- * Calm. Closest by width on a log scale, so the split points are the geometric means of the neighbouring presets.
+ * Steady. Closest by width on a log scale, so the split points are the geometric means of the neighbouring presets.
  */
-export function kindOf(c: ConfigData): "Active" | "Balanced" | "Calm" {
+export function kindOf(c: ConfigData): "Active" | "Balanced" | "Steady" {
   const h = c.halfWidth;
   if (h <= Math.sqrt(PRESETS.active.config.halfWidth * PRESETS.balanced.config.halfWidth)) return "Active";
   if (h <= Math.sqrt(PRESETS.balanced.config.halfWidth * PRESETS.calm.config.halfWidth)) return "Balanced";
-  return "Calm";
+  return "Steady";
 }
 
 /**
@@ -26,12 +26,12 @@ export function kindOf(c: ConfigData): "Active" | "Balanced" | "Calm" {
 export function styleLine(c: ConfigData): string {
   const { down, up } = sidePct(c.halfWidth);
   const kind = kindOf(c);
-  const width = kind === "Active" ? "narrow" : kind === "Calm" ? "wide" : "medium";
+  const width = kind === "Active" ? "narrow" : kind === "Steady" ? "wide" : "medium";
   const rules = `Keeps your money in a ${width} price band, about ${fmtPct((down + up) / 2)}% either side of ETH's price, and moves it back when ETH is ${fmtPct(triggerPct(c))}% from the middle.`;
   const tradeOff =
     kind === "Active"
       ? "Earns more while ETH stays inside, and falls behind faster when ETH moves a lot."
-      : kind === "Calm"
+      : kind === "Steady"
         ? "Earns less, and copes better when ETH moves a lot."
         : "In between on fees and on risk.";
   return `${rules} ${tradeOff}`;

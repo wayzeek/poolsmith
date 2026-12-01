@@ -6,7 +6,7 @@ import { splitNumbers } from "@/lib/mono";
 import { explorerOf } from "@/lib/chains";
 import { shortAddress } from "@/lib/format";
 import { tokenSet } from "@/lib/token";
-import { useRegistry, useWorld } from "@/lib/hooks";
+import { useMarket, useRegistry, useWorld } from "@/lib/hooks";
 import type { StrategyView } from "@/lib/stats";
 import type { StrategyRecord } from "@/lib/world";
 import { NO_DEPOSIT, NO_PRICE } from "@/lib/live-words";
@@ -335,11 +335,12 @@ export function CreatorCell({ address }: { address: string }) {
 }
 
 /**
- * A strategy's name wherever it appears. Names are free text anyone can choose, so the name always comes with what makes
- * it trustworthy: its id when another strategy looks the same, and, when `copyLine` is set, a plain line saying it copies
- * another strategy's rules. `href` makes the name a link to the strategy.
+ * A strategy's name wherever it appears. Names are free text anyone can choose, so the name comes with its id when
+ * another strategy shows the same name, and, when `copyLine` is set, a plain line saying it copies another strategy's
+ * rules. Otherwise lists leave the id out, so it is never read as a rank; `id` shows it anyway, as the strategy's own
+ * page does. `link` makes the name a link to the strategy.
  */
-export function StrategyName({ view, link, copyLine, badges }: { view: StrategyView; link?: boolean; copyLine?: boolean; badges?: boolean }) {
+export function StrategyName({ view, link, copyLine, badges, id }: { view: StrategyView; link?: boolean; copyLine?: boolean; badges?: boolean; id?: boolean }) {
   const reg = useRegistry();
   const now = useWorld().data?.now;
   const original = reg.original(view);
@@ -353,14 +354,24 @@ export function StrategyName({ view, link, copyLine, badges }: { view: StrategyV
       ) : (
         name
       )}
-      <span className="sid">#{view.id}</span>
+      {id || reg.ambiguous(view) ? <span className="sid">#{view.id}</span> : null}
       {badges && now !== undefined ? <BadgeEmblems ids={strategyBadges(view, now)} /> : null}
-      {copyLine && original ? <span className="sub">Copy of #{original.id}</span> : null}
+      {copyLine && original ? <span className="sub">Copy of <bdi>{original.name}</bdi>{reg.ambiguous(view) || original.name === reg.name(view) ? ` #${original.id}` : ""}</span> : null}
     </>
   );
 }
 
 /** A table row's "vs just holding": the live record against holding in percent. Without a record it says why in words. */
 export function VsHolding({ record, pct }: { record: StrategyRecord | undefined; pct: number | null }) {
-  return record?.ledger && pct !== null ? <Signed value={pct} /> : <span className="muted">{record?.launch ? NO_PRICE : NO_DEPOSIT}</span>;
+  const price = useMarket().data?.price;
+  if (!record?.ledger || pct === null) return <span className="muted">{record?.launch ? NO_PRICE : NO_DEPOSIT}</span>;
+  // ETH's own move over the same span, so a result behind holding reads against what the market did.
+  const launch = record.launch?.price;
+  const eth = price && launch ? (price / launch - 1) * 100 : null;
+  return (
+    <>
+      <Signed value={pct} />
+      {eth !== null ? <span className="ethmove">ETH {sgn(eth, 1)}%</span> : null}
+    </>
+  );
 }

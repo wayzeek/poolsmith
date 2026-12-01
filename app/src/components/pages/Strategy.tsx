@@ -136,7 +136,7 @@ function Detail({ view, now, tab, page, rebalances, worldPrices }: { view: NonNu
               <div>
                 <div className="nameline">
                   <h1>
-                    <StrategyName view={view} />
+                    <StrategyName view={view} id />
                   </h1>
                   <BadgeEmblems ids={strategyBadges(view, now)} focusable size={32} />
                 </div>

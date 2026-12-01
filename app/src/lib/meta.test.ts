@@ -7,8 +7,8 @@ test("a strategy is called by the preset its band is closest to, in the same wor
   const c = (h: number) => ({ ...PRESETS.active.config, halfWidth: h });
   assert.equal(kindOf(c(PRESETS.active.config.halfWidth)), "Active");
   assert.equal(kindOf(c(PRESETS.balanced.config.halfWidth)), "Balanced");
-  assert.equal(kindOf(c(PRESETS.calm.config.halfWidth)), "Calm");
-  assert.equal(kindOf(c(2000)), "Calm");
+  assert.equal(kindOf(c(PRESETS.calm.config.halfWidth)), "Steady");
+  assert.equal(kindOf(c(2000)), "Steady");
 });
 
 test("the style line says the band and when it moves back from the rules, and the trade-off of its width", () => {
