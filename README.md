@@ -37,7 +37,7 @@ Every strategy lives in one shared ETH/USDC pool on Uniswap v4, and **the Poolsm
 Anyone can also ask the vault to move a strategy directly. Either way it moves only when its own rules allow it and the pool's price agrees with Chainlink's. The hook has no owner, no settings anyone can change and no way to upgrade it.
 
 ```mermaid
-flowchart LR
+flowchart TB
   Smith -- "forges locked rules" --> Vault[PoolsmithVault]
   Depositor -- "USDC or ETH" --> Zapper[PoolsmithZapper] --> Vault
   Vault -- "the only LP allowed" --> Pool[Uniswap v4 ETH/USDC pool]
