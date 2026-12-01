@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Pixelify_Sans } from "next/font/google";
 import { Footer, Header, StaleBanner, Toast } from "@/components/Shell";
 import { Providers } from "@/components/Providers";
+import { StageKeys } from "@/components/StageKeys";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/og/meta";
 import "./globals.css";
 
@@ -57,6 +58,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div id="app">{children}</div>
           <Footer />
           <Toast />
+          <StageKeys />
         </Providers>
       </body>
     </html>
