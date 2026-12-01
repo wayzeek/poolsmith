@@ -63,7 +63,7 @@ Managed LP vaults such as Arrakis, Gamma and Charm already move liquidity for yo
 | --- | --- | --- |
 | Where the liquidity sits | A manager decides, and can change the strategy at any time | Fixed by rules locked at forging; nobody can change them |
 | When the strategist is paid | Usually a cut of trading fees, whether or not you beat holding | Only on your gain over holding, after earlier losses are won back |
-| Who rebalances | The manager or their keeper | Any wallet, or any swap, only when the rules allow and the price agrees with Chainlink. Today Poolsmith's own helper makes most moves |
+| Who rebalances | The manager or their keeper | Anyone, from any wallet or inside any swap, only when the rules allow and the price agrees with Chainlink |
 | What the track record means | One vault's history, even if its strategy changed | One exact set of rules; copies get the same hallmark and a fresh record |
 | Who else can LP in the pool | Anyone | Nobody: the hook only lets the vault add liquidity |
 
