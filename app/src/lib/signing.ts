@@ -4,8 +4,6 @@
  */
 export type Step = {
   text: string;
-  /** A signature: it costs no gas and sends nothing. */
-  free?: boolean;
 };
 
 /** How USDC reaches the contract that spends it: already approved, an approval batched with the call, or a signed permit. */
@@ -21,27 +19,27 @@ export function payRoute(p: { isUsdc: boolean; allowanceEnough: boolean; canBatc
   return p.canBatch ? "batch" : "permit";
 }
 
-/** "Step 2 of 3: sign the deposit (free)". */
+/** "Step 2 of 3: sign the deposit". */
 export function stepLine(steps: Step[], index: number): string {
   const s = steps[index];
-  return `Step ${index + 1} of ${steps.length}: ${s.text}${s.free ? " (free)" : ""}`;
+  return `Step ${index + 1} of ${steps.length}: ${s.text}`;
 }
 
 /** A deposit: the authorisation is always signed; USDC may also need a permit or a batched approval. */
 export function depositSteps(route: PayRoute, spend: string): Step[] {
   if (route === "permit") {
     return [
-      { text: `sign to let Poolsmith spend ${spend}`, free: true },
-      { text: "sign the deposit", free: true },
+      { text: `sign to let Poolsmith spend ${spend}` },
+      { text: "sign the deposit" },
       { text: "confirm the deposit" },
     ];
   }
-  return [{ text: "sign the deposit", free: true }, { text: route === "batch" ? "confirm the approval and deposit" : "confirm the deposit" }];
+  return [{ text: "sign the deposit" }, { text: route === "batch" ? "confirm the approval and deposit" : "confirm the deposit" }];
 }
 
 /** The swap that turns a forge's seed into ETH and USDC. */
 export function swapSteps(route: PayRoute, spend: string): Step[] {
-  if (route === "permit") return [{ text: `sign to let Poolsmith swap ${spend}`, free: true }, { text: "confirm the swap" }];
+  if (route === "permit") return [{ text: `sign to let Poolsmith swap ${spend}` }, { text: "confirm the swap" }];
   return [{ text: route === "batch" ? "confirm the approval and swap" : "confirm the swap" }];
 }
 

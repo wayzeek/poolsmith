@@ -13,11 +13,11 @@ test("a missing allowance is batched where the wallet can, signed as a permit wh
   assert.equal(payRoute({ isUsdc: true, allowanceEnough: false, canBatch: undefined }), undefined);
 });
 
-test("a permit deposit is three steps, two of them free signatures", () => {
+test("a permit deposit is three steps, two of them signatures", () => {
   const steps = depositSteps("permit", "20 USDC");
   assert.deepEqual(
     steps.map((_, i) => stepLine(steps, i)),
-    ["Step 1 of 3: sign to let Poolsmith spend 20 USDC (free)", "Step 2 of 3: sign the deposit (free)", "Step 3 of 3: confirm the deposit"],
+    ["Step 1 of 3: sign to let Poolsmith spend 20 USDC", "Step 2 of 3: sign the deposit", "Step 3 of 3: confirm the deposit"],
   );
 });
 
@@ -31,7 +31,7 @@ test("a forge from USDC on a wallet that cannot batch is permit, swap, approval,
   const steps = [...swapSteps("permit", "20 USDC"), ...forgeSteps(true, false)];
   assert.deepEqual(
     steps.map((_, i) => stepLine(steps, i)),
-    ["Step 1 of 4: sign to let Poolsmith swap 20 USDC (free)", "Step 2 of 4: confirm the swap", "Step 3 of 4: confirm the USDC approval", "Step 4 of 4: confirm the forge"],
+    ["Step 1 of 4: sign to let Poolsmith swap 20 USDC", "Step 2 of 4: confirm the swap", "Step 3 of 4: confirm the USDC approval", "Step 4 of 4: confirm the forge"],
   );
 });
 
