@@ -1,6 +1,6 @@
 "use client";
 
-import { explorerOf } from "@/lib/chains";
+import { addressName, explorerOf } from "@/lib/chains";
 import { usd } from "@/lib/copy";
 import { useDeployment, useEthUsd, useMoves, useWorld } from "@/lib/hooks";
 import { agoText } from "@/lib/meta";
@@ -42,7 +42,7 @@ export function Moves({ id, trigger }: { id: number; trigger: string }) {
 }
 
 function MoveItem({ m, before, now }: { m: Move; before: Move | undefined; now: number | undefined }) {
-  const { chainId } = useDeployment();
+  const { chainId, deployment } = useDeployment();
   const { address } = useWallet();
   const ethUsd = useEthUsd();
   const base = explorerOf(chainId);
@@ -68,7 +68,7 @@ function MoveItem({ m, before, now }: { m: Move; before: Move | undefined; now: 
           <span className="rulename">{m.inSwap ? "During a trade" : "By hand"}</span>
         </Tip>
         {" by "}
-        {you ? "you" : <AddressLink address={m.caller} chainId={chainId} />}
+        {you ? "you" : <AddressLink address={m.caller} chainId={chainId} name={addressName(deployment, m.caller)} />}
         {ethUsd !== null ? `, ${paidText(paidUsd(m, ethUsd))}.` : "."}
       </p>
     </li>

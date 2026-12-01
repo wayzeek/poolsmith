@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { explorerOf } from "@/lib/chains";
+import { addressName, explorerOf } from "@/lib/chains";
 import { num, usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
 import { useDeployment, useRegistry, useWorld } from "@/lib/hooks";
@@ -98,13 +98,7 @@ function Row({ r }: { r: ActivityRow }) {
   const exact = new Date(r.time * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const view = r.strategyId !== null ? world.data?.views.find((v) => v.id === r.strategyId) : undefined;
   const isSmith = !!world.data?.views.some((v) => v.smith.toLowerCase() === r.who.toLowerCase());
-  // Poolsmith's own wallets and contracts by name; the names live in the deployment file, not here.
-  const wallets = Object.fromEntries(Object.entries(deployment?.wallets ?? {}).map(([a, n]) => [a.toLowerCase(), n]));
-  const nameOf = (a: string | undefined) => {
-    if (!a || !deployment) return null;
-    const k = a.toLowerCase();
-    return wallets[k] ?? (k === deployment.poolAligner?.toLowerCase() ? "Price aligner" : k === deployment.zapper.toLowerCase() ? "Zapper" : null);
-  };
+  const nameOf = (a: string | undefined) => addressName(deployment, a);
   const known = nameOf(r.who);
   const who = known ?? shortAddress(r.who);
   const via = r.via && r.via.toLowerCase() !== r.who.toLowerCase() ? nameOf(r.via) : null;

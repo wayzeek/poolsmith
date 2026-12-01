@@ -304,9 +304,9 @@ export function ChainMark({ chainId, warning = false, size = 16 }: { chainId?: n
 }
 
 /** An address as a link to the explorer when the chain has one, otherwise plain mono text. */
-export function AddressLink({ address, chainId, full = false }: { address: string; chainId: number; full?: boolean }) {
+export function AddressLink({ address, chainId, full = false, name }: { address: string; chainId: number; full?: boolean; /** Shown instead of the address, e.g. "Price aligner". */ name?: string | null }) {
   const base = explorerOf(chainId);
-  const text = full ? address : shortAddress(address);
+  const text = name ?? (full ? address : shortAddress(address));
   return base ? (
     <a className="link nn" href={`${base}/address/${address}`} target="_blank" rel="noopener">
       {text} ↗

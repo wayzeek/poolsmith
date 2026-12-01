@@ -56,3 +56,11 @@ export const chainById = (id: number) => allChains.find((c) => c.id === id);
 
 /** Block explorer base URL for a chain, or undefined for chains that have none (the local anvil). */
 export const explorerOf = (id: number): string | undefined => chainById(id)?.blockExplorers?.default.url;
+
+/** Poolsmith's own wallets and contracts by name (the names live in the deployment file), or null for anyone else. */
+export function addressName(deployment: Deployment | undefined, address: string | undefined): string | null {
+  if (!address || !deployment) return null;
+  const k = address.toLowerCase();
+  const wallet = Object.entries(deployment.wallets ?? {}).find(([a]) => a.toLowerCase() === k)?.[1];
+  return wallet ?? (k === deployment.poolAligner?.toLowerCase() ? "Price aligner" : k === deployment.zapper.toLowerCase() ? "Zapper" : null);
+}
