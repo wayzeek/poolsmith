@@ -39,6 +39,8 @@ export type Call = {
   functionName: string;
   args?: readonly unknown[];
   value?: bigint;
+  /** Said in the toast while the wallet is asked to confirm this call, when calls are sent one after another. */
+  step?: string;
 };
 
 /** True when the error is the person closing or declining the wallet's request. */

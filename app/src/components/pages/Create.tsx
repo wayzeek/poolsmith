@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useWidth } from "@/lib/use-width";
 import { erc20Abi, formatEther, formatUnits, parseEventLogs } from "viem";
-import { useConnect, useSwitchChain } from "wagmi";
+import { useConfig, useConnect, useSwitchChain } from "wagmi";
+import { readContract } from "wagmi/actions";
 import { useHydrated, useWallet } from "@/lib/wallet";
 import { vaultAbi, zapperAbi } from "@poolsmith/abi";
 import { Hallmark, PieceSprite, StageCanvas } from "../art";
@@ -16,7 +17,7 @@ import { replayWeekLabel, useStale } from "../Shell";
 import { chainById, defaultChainId } from "@/lib/chains";
 import { fmtPct } from "@/lib/format";
 import { configTuple, hallmarkOf } from "@/lib/hallmark";
-import { useRegistry, useBalances, useDeployment, useEthUsd, useFirstWithHallmark, useMarket, useReplay, useUsdcAllowance, useWorld, useZapPools, useZapperAllowance } from "@/lib/hooks";
+import { useRegistry, useBalances, useCanBatch, useDeployment, useEthUsd, useFirstWithHallmark, useMarket, useReplay, useUsdcAllowance, useWorld, useZapPools, useZapperAllowance } from "@/lib/hooks";
 import { pieceRulesFor } from "@/lib/art/pieces";
 import { inputAmount, parseEth, parseUsdc } from "@/lib/amounts";
 import { ZERO_ADDRESS } from "@/lib/zap-auth";
@@ -26,7 +27,9 @@ import { num, trim, usd } from "@/lib/copy";
 import type { Rules } from "@/lib/rules";
 import { bandLabel } from "@/lib/range";
 import { STEPS, floorToStep, frequencyToStep, setBandTicks, setFloorStep, setFrequencyStep } from "@/lib/plain-controls";
-import { useTx } from "@/lib/tx-provider";
+import { useTx, type Plan, type TxResult } from "@/lib/tx-provider";
+import { signPermit } from "@/lib/sign-permit";
+import { forgeSteps, payRoute, promptsNote, stepLine, swapSteps, type Step } from "@/lib/signing";
 import { splitSeed } from "@/lib/forge-seed";
 import { useSlippage } from "@/lib/slippage-setting";
 import { SlippageSettings, TokenBox, type PayToken } from "./panel-parts";
@@ -112,7 +115,9 @@ function Inner() {
   const zapperAllowance = useZapperAllowance();
   const pools = useZapPools();
   const market = useMarket();
-  const { run, pendingKind } = useTx();
+  const { run, pendingKind, canBatch } = useTx();
+  const config = useConfig();
+  const batch = useCanBatch();
 
   const fromId = Number(search.get("from"));
   const parent = world.data?.views.find((v) => v.id === fromId && address && v.smith.toLowerCase() === address.toLowerCase());
@@ -183,70 +188,123 @@ function Inner() {
   const totalText = !amountOk ? usd(0, 2) : isUsdc || (hydrated && ethUsd > 0) ? usd(total, 2) : "Reading the price";
   const fieldNames: Record<RuleKey, string> = { w: "band", t: "moves back when", wait: "wait between moves", max: "moves per day", floor: "safety share", keeper: "gas budget", fee: "creator's cut" };
   const badRules = (Object.keys(parsed.errors) as RuleKey[]).map((k) => fieldNames[k]);
-  const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : !amountOk ? `Enter ${isUsdc ? "a USDC" : "an ETH"} amount.` : tooMuch ? "Lower the deposit to what your wallet holds." : !swapped && !split ? (pools.isFetched ? "The pool can't swap that much at a fair price." : "Reading the pool.") : null;
+  // Once the swap has happened its tokens are in the wallet, so the typed amount no longer has to fit the balance.
+  const reason = !parsed.rules ? `Fix ${badRules.join(", ")}.` : !nameOk ? "Name your strategy." : swapped ? null : !amountOk ? `Enter ${isUsdc ? "a USDC" : "an ETH"} amount.` : tooMuch ? "Lower the deposit to what your wallet holds." : !split ? (pools.isFetched ? "The pool can't swap that much at a fair price." : "Reading the pool.") : null;
   // The vault refuses a forge while the pool sits too far from the market price; nobody signs one that would revert.
   const waiting = market.data?.forgeOpen === false;
   const gap = market.data?.poolGap ?? null;
-  const forgeNeedsApprove = !!swapped && (allowance.data ?? 0n) < swapped.usdc;
   const swapNeedsApprove = isUsdc && !!split && (zapperAllowance.data ?? 0n) < split.swapIn;
+  // The USDC the forge will take: known exactly after the swap, estimated from the swap's minimum before it.
+  const usdcForForge = swapped ? swapped.usdc : split ? (isUsdc ? amountIn! - split.swapIn : split.minOut) : null;
+  const forgeNeedsApprove = usdcForForge !== null && (allowance.data ?? 0n) < usdcForForge;
+  const swapRoute = payRoute({ isUsdc, allowanceEnough: !swapNeedsApprove, canBatch: batch });
+  const swapSpend = split ? `${num(Number(formatUnits(split.swapIn, 6)), 2)} USDC` : "";
+  // Every prompt this click will raise, so the toast and the line under the button count the same steps.
+  const plannedSteps: Step[] | null = swapped
+    ? forgeSteps(forgeNeedsApprove, !!batch)
+    : split && swapRoute
+      ? [...swapSteps(swapRoute, swapSpend), ...forgeSteps(forgeNeedsApprove, !!batch)]
+      : null;
+  // Whether the wallet batches only matters once something needs approving.
+  const planReady = !!plannedSteps && (!forgeNeedsApprove || batch !== undefined);
 
-  const doSwap = async () => {
-    if (!deployment || !split || amountIn === null) return;
-    const swapCall = {
-      address: deployment.zapper,
-      abi: zapperAbi,
-      functionName: "swapExactIn",
-      args: [isUsdc ? deployment.usdc : ZERO_ADDRESS, split.swapIn, split.minOut],
-      value: isUsdc ? undefined : split.swapIn,
-    };
-    const approveZapper = { address: deployment.usdc, abi: erc20Abi, functionName: "approve", args: [deployment.zapper, split.swapIn] };
-    const result = await run({
-      kind: "seed-swap",
-      chainId,
-      calls: swapNeedsApprove ? [approveZapper, swapCall] : [swapCall],
-      pending: swapNeedsApprove ? "Approving USDC and swapping." : "Swapping.",
-      ok: "Swapped. Now forge.",
-      fail: "The swap failed, likely because the price moved past your max slippage.",
-    });
-    if (!result) return;
-    // What the swap really returned and used is in this transaction's own event.
-    const done = parseEventLogs({ abi: zapperAbi, eventName: "Swapped", logs: result.logs as never })
-      .filter((l) => l.address.toLowerCase() === deployment.zapper.toLowerCase() && l.args.account.toLowerCase() === address?.toLowerCase())
-      .pop();
-    if (!done) {
-      setSwapNote("The swap went through, but its result could not be read. Reload the page: the tokens are in your wallet.");
-      return;
-    }
-    setSwapNote(null);
-    const kept = amountIn - done.args.amountIn;
-    setSwapped(isUsdc ? { eth: done.args.amountOut, usdc: kept } : { eth: kept, usdc: done.args.amountOut });
-  };
-
-  const doCreate = async () => {
-    if (!deployment || !parsed.rules || !hallmark || !piece || !swapped) return;
+  /** The forge, with its approval when the vault cannot yet pull the USDC. Read fresh, since the swap changes balances. */
+  const forgePlan = async (have: { eth: bigint; usdc: bigint }, before: Step[]): Promise<Plan | null> => {
+    if (!deployment || !address || !parsed.rules || !hallmark || !piece) return null;
+    const { vault, usdc } = deployment;
+    const nm = name.trim();
+    const [allowed, batched] = await Promise.all([
+      readContract(config, { address: usdc, abi: erc20Abi, functionName: "allowance", args: [address, vault], chainId } as never) as Promise<bigint>,
+      canBatch(chainId),
+    ]);
+    const needApprove = allowed < have.usdc;
+    const steps = [...before, ...forgeSteps(needApprove, batched)];
+    const at = before.length;
     const forgeCall = {
-      address: deployment.vault,
+      address: vault,
       abi: vaultAbi,
       functionName: "forge",
-      args: [configTuple(parsed.rules), swapped.usdc, BigInt(parent?.id ?? 0), name.trim()],
-      value: swapped.eth,
+      args: [configTuple(parsed.rules), have.usdc, BigInt(parent?.id ?? 0), nm],
+      value: have.eth,
+      step: stepLine(steps, steps.length - 1),
     };
-    const approveVault = { address: deployment.usdc, abi: erc20Abi, functionName: "approve", args: [deployment.vault, swapped.usdc] };
-    const nm = name.trim();
-    const result = await run({
+    const approveVault = { address: usdc, abi: erc20Abi, functionName: "approve", args: [vault, have.usdc], step: stepLine(steps, at) };
+    return {
       kind: "create",
       chainId,
-      calls: forgeNeedsApprove ? [approveVault, forgeCall] : [forgeCall],
-      pending: forgeNeedsApprove ? "Approving USDC and forging." : "Forging.",
+      calls: needApprove ? [approveVault, forgeCall] : [forgeCall],
+      batchStep: stepLine(steps, at),
+      pending: needApprove && batched ? "Approving USDC and forging." : "Forging.",
       ok: `${displayName(nm)} is live.`,
       fail: "Forging failed.",
-    });
-    if (!result) return;
-    // The id is in the StrategyForged event of this very transaction, so a strategy someone else forges meanwhile cannot be mistaken for ours.
-    const forged = parseEventLogs({ abi: vaultAbi, eventName: "StrategyForged", logs: result.logs as never })
-      .filter((l) => l.address.toLowerCase() === deployment.vault.toLowerCase() && l.args.smith.toLowerCase() === address?.toLowerCase())
-      .pop();
-    setCreated({ id: forged ? Number(forged.args.strategyId) : null, name: nm, hallmark, piece });
+      next: (result) => {
+        // The id is in the StrategyForged event of this very transaction, so a strategy someone else forges meanwhile cannot be mistaken for ours.
+        const forged = parseEventLogs({ abi: vaultAbi, eventName: "StrategyForged", logs: result.logs as never })
+          .filter((l) => l.address.toLowerCase() === vault.toLowerCase() && l.args.smith.toLowerCase() === address.toLowerCase())
+          .pop();
+        setCreated({ id: forged ? Number(forged.args.strategyId) : null, name: nm, hallmark, piece });
+      },
+    };
+  };
+
+  /** The swap that turns the typed amount into the seed, which carries straight on to the forge in the same click. */
+  const swapPlan = (): Plan | null => {
+    if (!deployment || !address || !split || amountIn === null || !swapRoute || !plannedSteps) return null;
+    const { zapper, usdc } = deployment;
+    const before = swapSteps(swapRoute, swapSpend);
+    const swapArgs = [split.swapIn, split.minOut] as const;
+    const base = {
+      kind: "seed-swap",
+      chainId,
+      batchStep: stepLine(plannedSteps, 0),
+      pending: swapRoute === "batch" ? "Approving USDC and swapping." : "Swapping.",
+      ok: "Swapped.",
+      fail: "The swap failed, likely because the price moved past your max slippage.",
+      next: async (result: TxResult) => {
+        // What the swap really returned and used is in this transaction's own event.
+        const done = parseEventLogs({ abi: zapperAbi, eventName: "Swapped", logs: result.logs as never })
+          .filter((l) => l.address.toLowerCase() === zapper.toLowerCase() && l.args.account.toLowerCase() === address.toLowerCase())
+          .pop();
+        if (!done) {
+          setSwapNote("The swap went through, but its result could not be read. Reload the page: the tokens are in your wallet.");
+          return;
+        }
+        setSwapNote(null);
+        const kept = amountIn - done.args.amountIn;
+        const have = isUsdc ? { eth: done.args.amountOut, usdc: kept } : { eth: kept, usdc: done.args.amountOut };
+        setSwapped(have);
+        return (await forgePlan(have, before)) ?? undefined;
+      },
+    };
+    if (swapRoute === "permit") {
+      return {
+        ...base,
+        calls: async (say) => {
+          say(stepLine(plannedSteps, 0));
+          const permit = await signPermit(config, { token: usdc, owner: address, spender: zapper, value: split.swapIn, chainId });
+          say(stepLine(plannedSteps, 1));
+          return [{ address: zapper, abi: zapperAbi, functionName: "swapExactInWithPermit", args: [...swapArgs, permit] }];
+        },
+      };
+    }
+    const swapCall = {
+      address: zapper,
+      abi: zapperAbi,
+      functionName: "swapExactIn",
+      args: [isUsdc ? usdc : ZERO_ADDRESS, ...swapArgs],
+      value: isUsdc ? undefined : split.swapIn,
+      step: stepLine(plannedSteps, 0),
+    };
+    const approveZapper = { address: usdc, abi: erc20Abi, functionName: "approve", args: [zapper, split.swapIn] };
+    return { ...base, calls: swapRoute === "batch" ? [approveZapper, swapCall] : [swapCall] };
+  };
+
+  // One click: swap, then forge. A swap that went through but whose forge failed or was refused leaves `swapped` set,
+  // so the next click picks up at the forge and never swaps twice.
+  const doForge = async () => {
+    if (!parsed.rules || !nameOk || waiting || !planReady) return;
+    const plan = swapped ? await forgePlan(swapped, []) : swapPlan();
+    if (plan) await run(plan);
   };
 
   const reset = () => {
@@ -294,8 +352,7 @@ function Inner() {
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
   else if (!swapped && !amountOk) cta = <button className="btn primary block" disabled>Enter an amount</button>;
   else if (!swapped && tooMuch) cta = <button className="btn primary block" disabled>{`Insufficient ${token} balance`}</button>;
-  else if (!swapped) cta = <button className="btn primary block" disabled={!!reason || waiting} onClick={() => void doSwap()}>Swap and continue</button>;
-  else cta = <button className="btn primary block" disabled={!parsed.rules || !nameOk || waiting} onClick={() => void doCreate()}>{parent ? "Forge new version" : "Forge"}</button>;
+  else cta = <button className="btn primary block" disabled={!!reason || waiting || !planReady} onClick={() => void doForge()}>{parent ? "Forge new version" : "Forge"}</button>;
 
   const summary = parsed.rules
     ? [
@@ -430,12 +487,7 @@ function Inner() {
                   </li>
                 </ul>
                 <p style={{ margin: "var(--s2) 0 var(--s1)" }}>Can&apos;t be changed after forging.</p>
-                {isConnected && !wrongChain && !stale ? (
-                  <p className="steps2">
-                    <span aria-current={swapped ? undefined : "step"}>1. Swap</span>
-                    <span aria-current={swapped ? "step" : undefined}>2. Forge</span>
-                  </p>
-                ) : null}
+                {isConnected && !wrongChain && !stale && !reason && planReady ? <p className="note" style={{ marginBottom: "var(--s1)" }}>{promptsNote(plannedSteps!)}</p> : null}
                 {waiting && isConnected && !wrongChain && !stale ? (
                   <p className="msg" role="status" style={{ marginBottom: "var(--s1)" }}>
                     Forging waits until Poolsmith&apos;s pool catches up with the market price from Chainlink. On testnet nobody else trades this pool, so it moves once Poolsmith&apos;s keeper or anyone else trades it back in line.

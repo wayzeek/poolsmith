@@ -628,13 +628,16 @@ contract AutopilotTest is IntegrationBase {
         _reading[20] = "poolKey()";
         _assertExactInterface("out/PoolsmithHook.sol/PoolsmithHook.json", _changing, _reading);
 
-        _changing = new string[](5);
+        _changing = new string[](7);
         _changing[0] = "onPoolsmithWithdraw(uint256,uint256,address,address,bytes)";
         _changing[1] = "swapExactIn(address,uint256,uint256)";
-        _changing[2] = "unlockCallback(bytes)";
-        _changing[3] =
-            "zapDeposit((uint256,address,address,uint256,uint256,uint256,uint256,uint256),bytes,uint256,(uint256,uint160,uint256,uint160))";
+        _changing[2] = "swapExactInWithPermit(uint256,uint256,(uint256,uint256,uint8,bytes32,bytes32))";
+        _changing[3] = "unlockCallback(bytes)";
         _changing[4] =
+            "zapDeposit((uint256,address,address,uint256,uint256,uint256,uint256,uint256),bytes,uint256,(uint256,uint160,uint256,uint160))";
+        _changing[5] =
+            "zapDepositWithPermit((uint256,address,address,uint256,uint256,uint256,uint256,uint256),bytes,uint256,(uint256,uint160,uint256,uint160),(uint256,uint256,uint8,bytes32,bytes32))";
+        _changing[6] =
             "zapWithdraw((uint256,uint256,address,uint256,address,address,uint256,uint256),bytes,(uint256,uint160,uint256,uint160))";
         _reading = new string[](2);
         _reading[0] = "VAULT()";

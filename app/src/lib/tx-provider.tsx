@@ -15,9 +15,18 @@ export type Plan = {
   /**
    * One call sends as a normal transaction; several are sent as one atomic batch when the wallet supports it. A function
    * builds the calls once the run starts, for a call that needs something signed first: a refused signature is then
-   * reported like any refused transaction, and "Try again" asks for a fresh one.
+   * reported like any refused transaction, and "Try again" asks for a fresh one. It gets `say`, which replaces the
+   * toast's text, so each signature can name the step the person is on.
    */
-  calls: Call[] | (() => Promise<Call[]>);
+  calls: Call[] | ((say: (text: string) => void) => Promise<Call[]>);
+  /** Said while the one batched confirmation is open. Calls sent one after another say their own `step`. */
+  batchStep?: string;
+  /**
+   * Runs after the calls are confirmed. It may return a plan to continue with in the same click, such as a forge after
+   * its swap: the toast stays pending and shows that plan, so "Try again" after a failure resumes there, not at the
+   * start. Returning nothing ends the run.
+   */
+  next?: (result: TxResult) => Plan | void | Promise<Plan | void>;
   /** Said while the transaction is pending, e.g. "Depositing." */
   pending: string;
   ok: string;
@@ -90,70 +99,93 @@ export function TxProvider({ children }: { children: ReactNode }) {
       busy.current = true;
       const id = ++seq.current;
       if (hideTimer.current) clearTimeout(hideTimer.current);
-      const pendingText = `${plan.pending} Waiting for confirmation.`;
       if (!isConnected) {
         busy.current = false;
         setToast({ id, status: "fail", message: "Connect a wallet first.", chainId: plan.chainId, hidden: false, plan });
         return null;
       }
-      setToast({ id, status: "pending", message: pendingText, chainId: plan.chainId, hidden: false, plan });
-      const stillConfirming = () => patch(id, { message: `${plan.pending} Still confirming. This can take a while.` });
+      setToast({ id, status: "pending", message: `${plan.pending} Waiting for confirmation.`, chainId: plan.chainId, hidden: false, plan });
       /** Waits until `f` settles, however long that takes: a slow chain is not a failed transaction. */
-      const patiently = async <T,>(f: () => Promise<T>): Promise<T> => {
+      const patiently = async <T,>(f: () => Promise<T>, current: Plan): Promise<T> => {
         for (;;) {
           try {
             return await f();
           } catch (e) {
             if (!isTimeout(e)) throw e;
-            stillConfirming();
+            patch(id, { message: `${current.pending} Still confirming. This can take a while.` });
           }
         }
       };
-      const sequential = async (calls: Call[]): Promise<TxResult> => {
+      const sequential = async (current: Plan, calls: Call[]): Promise<TxResult> => {
         let hash: Hex = "0x";
         const logs: Log[] = [];
         for (const c of calls) {
-          hash = await writeContract(config, { address: c.address, abi: c.abi as Abi, functionName: c.functionName, args: c.args as readonly unknown[], value: c.value, chainId: plan.chainId as never } as never);
-          patch(id, { hash });
-          const receipt = await patiently(() => waitForTransactionReceipt(config, { hash, chainId: plan.chainId as never }));
+          if (c.step) patch(id, { message: c.step });
+          hash = await writeContract(config, { address: c.address, abi: c.abi as Abi, functionName: c.functionName, args: c.args as readonly unknown[], value: c.value, chainId: current.chainId as never } as never);
+          patch(id, { hash, message: `${current.pending} Waiting for confirmation.` });
+          const receipt = await patiently(() => waitForTransactionReceipt(config, { hash, chainId: current.chainId as never }), current);
           if (receipt.status !== "success") throw new Error("The transaction was mined but reverted, so nothing changed.");
           logs.push(...(receipt.logs as Log[]));
         }
         return { hash: hash === "0x" ? undefined : hash, logs };
       };
-      try {
-        if (getAccount(config).chainId !== plan.chainId) await switchChain(config, { chainId: plan.chainId as never });
-        const calls = typeof plan.calls === "function" ? await plan.calls() : plan.calls;
+      /** Sends one plan's calls and waits for them. */
+      const execute = async (current: Plan): Promise<TxResult> => {
+        if (getAccount(config).chainId !== current.chainId) await switchChain(config, { chainId: current.chainId as never });
+        const say = (text: string) => patch(id, { message: text });
+        const calls = typeof current.calls === "function" ? await current.calls(say) : current.calls;
         let result: TxResult | null = null;
-        if (calls.length > 1 && (await canBatch(plan.chainId))) {
+        if (calls.length > 1 && (await canBatch(current.chainId))) {
           let sent: { id: string } | null = null;
           try {
+            if (current.batchStep) say(current.batchStep);
             sent = (await sendCalls(config, {
-              chainId: plan.chainId as never,
+              chainId: current.chainId as never,
               forceAtomic: true,
               calls: calls.map((c) => ({ to: c.address, abi: c.abi as Abi, functionName: c.functionName, args: c.args, value: c.value })),
             } as never)) as { id: string };
           } catch (e) {
             // A declined request stays declined. Anything else means this wallet cannot batch here after all, so
-            // remember that (the page then shows the two-step form) and do the calls one after another.
+            // remember that (a page then signs a permit instead of batching) and do the calls one after another.
             if (isRejection(e)) throw e;
-            queryClient.setQueryData(["batch", plan.chainId, getAccount(config).address], false);
+            queryClient.setQueryData(["batch", current.chainId, getAccount(config).address], false);
           }
           if (sent) {
-            const res = await patiently(() => waitForCallsStatus(config, { id: sent!.id }));
+            say(`${current.pending} Waiting for confirmation.`);
+            const res = await patiently(() => waitForCallsStatus(config, { id: sent!.id }), current);
             if (res.status !== "success") throw new Error("The batch was mined but reverted, so nothing changed.");
             const receipts = res.receipts ?? [];
             result = { hash: receipts[receipts.length - 1]?.transactionHash as Hex | undefined, logs: receipts.flatMap((r) => (r.logs ?? []) as unknown as Log[]) };
           }
         }
-        if (!result) result = await sequential(calls);
+        if (!result) result = await sequential(current, calls);
         await queryClient.invalidateQueries();
-        patch(id, { status: "ok", message: plan.ok, hash: result.hash, hidden: false });
+        return result;
+      };
+      let current = plan;
+      try {
+        let result = await execute(current);
+        for (;;) {
+          // The step just confirmed, so a failure to prepare the following one must not read as this step failing,
+          // and "Try again" must not repeat it: the page's own button picks up where this left off.
+          let next: Plan | void;
+          try {
+            next = await current.next?.(result);
+          } catch (e) {
+            patch(id, { status: "fail", plan: undefined, message: `${current.ok} The next step could not start: ${explain(e)} Click the button again to continue.`, hash: result.hash, hidden: false });
+            return result;
+          }
+          if (!next) break;
+          current = next;
+          patch(id, { plan: current, message: `${current.pending} Waiting for confirmation.` });
+          result = await execute(current);
+        }
+        patch(id, { status: "ok", message: current.ok, hash: result.hash, hidden: false });
         hideTimer.current = setTimeout(() => patch(id, { hidden: true }), TOAST_HIDE_MS);
         return result;
       } catch (e) {
         if (isRejection(e)) patch(id, { status: "rejected", message: "You rejected the request. Nothing was sent.", hidden: false });
-        else patch(id, { status: "fail", message: `${plan.fail} ${explain(e)}`, hidden: false });
+        else patch(id, { status: "fail", message: `${current.fail} ${explain(e)}`, hidden: false });
         return null;
       } finally {
         busy.current = false;

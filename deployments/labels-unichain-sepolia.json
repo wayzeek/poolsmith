@@ -1,6 +1,7 @@
 {
   "wallets": {
     "0x2c2BF0902F804b3a89286671dC3Bfd677c5dA748": "Keeper",
-    "0xC25B90Eea006bae133B7172Ec411431D62577C1e": "Testnet trader"
+    "0xC25B90Eea006bae133B7172Ec411431D62577C1e": "Testnet trader",
+    "0xA29A1631ed04e3EB0DBc47338Cf122eD915d5b38": "Zapper"
   }
 }

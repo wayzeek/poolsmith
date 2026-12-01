@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -391,6 +392,121 @@ contract ZapperTest is IntegrationBase {
         new PoolsmithZapper(vault, _hooked);
     }
 
+    /*//////////////////////////////////////////////////////////////
+                                 PERMITS
+    //////////////////////////////////////////////////////////////*/
+
+    function test_zapDepositWithPermit_needsNoPriorApproval() public {
+        uint256 _in = 1000e6;
+        usdc.mint(alice, _in);
+        IPoolsmithVault.DepositAuthorization memory _auth = _depositAuth(address(usdc), _in, 20);
+        IPoolsmithZapper.Route memory _route =
+            IPoolsmithZapper.Route({inPoolAmount: 100e6, inPoolLimit: 0, outsideAmount: 400e6, outsideLimit: 0});
+        bytes memory _sig = _signDeposit(_auth);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(_in, alicePk);
+
+        vm.prank(alice);
+        zapper.zapDepositWithPermit(_auth, _sig, _in, _route, _permit);
+
+        assertGt(vault.getAccount(id, alice).shares, 0, "shares to the signer");
+        assertEq(usdc.allowance(alice, address(zapper)), 0, "the permit was spent exactly");
+        assertEq(usdc.balanceOf(address(zapper)), 0, "zapper holds no USDC");
+        assertEq(address(zapper).balance, 0, "zapper holds no ETH");
+        _assertClaimsMatchBooks();
+    }
+
+    /// @notice Anyone can submit a permit from the mempool first; the zap must not depend on being the one to use it
+    function test_zapDepositWithPermit_frontRunPermitStillSucceeds() public {
+        uint256 _in = 1000e6;
+        usdc.mint(alice, _in);
+        IPoolsmithVault.DepositAuthorization memory _auth = _depositAuth(address(usdc), _in, 21);
+        IPoolsmithZapper.Route memory _route =
+            IPoolsmithZapper.Route({inPoolAmount: 100e6, inPoolLimit: 0, outsideAmount: 400e6, outsideLimit: 0});
+        bytes memory _sig = _signDeposit(_auth);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(_in, alicePk);
+
+        vm.prank(bob);
+        usdc.permit(alice, address(zapper), _permit.value, _permit.deadline, _permit.v, _permit.r, _permit.s);
+        assertEq(usdc.allowance(alice, address(zapper)), _in, "the front-runner set the allowance");
+
+        vm.prank(alice);
+        zapper.zapDepositWithPermit(_auth, _sig, _in, _route, _permit);
+        assertGt(vault.getAccount(id, alice).shares, 0);
+    }
+
+    function test_zapDepositWithPermit_badPermitRevertsAtTheTransfer() public {
+        uint256 _in = 1000e6;
+        usdc.mint(alice, _in);
+        IPoolsmithVault.DepositAuthorization memory _auth = _depositAuth(address(usdc), _in, 22);
+        IPoolsmithZapper.Route memory _route;
+        bytes memory _sig = _signDeposit(_auth);
+        // Signed by someone else, so it does not apply to alice.
+        IPoolsmithZapper.Permit memory _permit = _signPermit(_in, uint256(keccak256("mallory")));
+
+        vm.prank(alice);
+        vm.expectPartialRevert(IERC20Errors.ERC20InsufficientAllowance.selector);
+        zapper.zapDepositWithPermit(_auth, _sig, _in, _route, _permit);
+    }
+
+    function test_zapDepositWithPermit_rejectsEthAuthorization() public {
+        IPoolsmithVault.DepositAuthorization memory _auth = _depositAuth(address(0), 1 ether, 23);
+        IPoolsmithZapper.Route memory _route;
+        bytes memory _sig = _signDeposit(_auth);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(1, alicePk);
+        vm.prank(alice);
+        vm.expectRevert(IPoolsmithZapper.PoolsmithZapper_InvalidInput.selector);
+        zapper.zapDepositWithPermit(_auth, _sig, 0, _route, _permit);
+    }
+
+    function test_swapExactInWithPermit_needsNoPriorApproval() public {
+        usdc.mint(alice, 3000e6);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(3000e6, alicePk);
+        uint256 _ethBefore = alice.balance;
+        vm.prank(alice);
+        uint256 _out = zapper.swapExactInWithPermit(3000e6, 1, _permit);
+        assertGt(_out, 0);
+        assertEq(alice.balance - _ethBefore, _out, "caller got the output");
+        assertEq(usdc.balanceOf(alice), 0, "USDC spent");
+        assertEq(usdc.allowance(alice, address(zapper)), 0, "the permit was spent exactly");
+        assertEq(usdc.balanceOf(address(zapper)), 0, "no USDC left");
+        assertEq(address(zapper).balance, 0, "no ETH left");
+    }
+
+    function test_swapExactInWithPermit_frontRunPermitStillSucceeds() public {
+        usdc.mint(alice, 3000e6);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(3000e6, alicePk);
+        vm.prank(bob);
+        usdc.permit(alice, address(zapper), _permit.value, _permit.deadline, _permit.v, _permit.r, _permit.s);
+        vm.prank(alice);
+        uint256 _out = zapper.swapExactInWithPermit(3000e6, 1, _permit);
+        assertGt(_out, 0);
+    }
+
+    function test_swapExactInWithPermit_badPermitRevertsAtTheTransfer() public {
+        usdc.mint(alice, 3000e6);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(3000e6, uint256(keccak256("mallory")));
+        vm.prank(alice);
+        vm.expectPartialRevert(IERC20Errors.ERC20InsufficientAllowance.selector);
+        zapper.swapExactInWithPermit(3000e6, 1, _permit);
+    }
+
+    function test_swapExactInWithPermit_expiredPermitRevertsAtTheTransfer() public {
+        usdc.mint(alice, 3000e6);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(3000e6, alicePk);
+        vm.warp(_permit.deadline + 1);
+        vm.prank(alice);
+        vm.expectPartialRevert(IERC20Errors.ERC20InsufficientAllowance.selector);
+        zapper.swapExactInWithPermit(3000e6, 1, _permit);
+    }
+
+    function test_swapExactInWithPermit_belowMinOut_reverts() public {
+        usdc.mint(alice, 3000e6);
+        IPoolsmithZapper.Permit memory _permit = _signPermit(3000e6, alicePk);
+        vm.prank(alice);
+        vm.expectPartialRevert(IPoolsmithZapper.PoolsmithZapper_InsufficientOutput.selector);
+        zapper.swapExactInWithPermit(3000e6, type(uint256).max, _permit);
+    }
+
     function _depositAuth(address _token, uint256 _max, uint256 _nonce)
         internal
         view
@@ -476,6 +592,25 @@ contract ZapperTest is IntegrationBase {
             )
         );
         return _sign(_structHash);
+    }
+
+    /// @notice A permit for the zapper to spend `_value` of the signer's USDC, valid for half an hour
+    function _signPermit(uint256 _value, uint256 _pk) internal view returns (IPoolsmithZapper.Permit memory _p) {
+        address _owner = vm.addr(_pk);
+        uint256 _deadline = block.timestamp + 30 minutes;
+        bytes32 _structHash = keccak256(
+            abi.encode(
+                keccak256("Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)"),
+                _owner,
+                address(zapper),
+                _value,
+                usdc.nonces(_owner),
+                _deadline
+            )
+        );
+        bytes32 _digest = keccak256(abi.encodePacked("\x19\x01", usdc.DOMAIN_SEPARATOR(), _structHash));
+        (uint8 _v, bytes32 _r, bytes32 _s) = vm.sign(_pk, _digest);
+        _p = IPoolsmithZapper.Permit({value: _value, deadline: _deadline, v: _v, r: _r, s: _s});
     }
 
     function _sign(bytes32 _structHash) internal view returns (bytes memory) {

@@ -2,6 +2,7 @@
 pragma solidity 0.8.26;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
@@ -83,24 +84,20 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
         uint256 _amountIn,
         Route calldata _route
     ) external payable {
-        bool _ethIn = _auth.inputToken == address(0);
-        if (
-            (!_ethIn && _auth.inputToken != _USDC) || _amountIn > _auth.maxSpend
-                || _route.inPoolAmount + _route.outsideAmount > _amountIn
-                || (_ethIn ? msg.value != _amountIn : msg.value != 0)
-        ) revert PoolsmithZapper_InvalidInput();
-        if (!_ethIn) IERC20(_USDC).safeTransferFrom(msg.sender, address(this), _amountIn);
+        _zapDeposit(_auth, _signature, _amountIn, _route);
+    }
 
-        (uint256 _inPoolUsed, uint256 _outsideUsed) =
-            _swapLegs(_ethIn, _route.inPoolAmount, _route.inPoolLimit, _route.outsideAmount, _route.outsideLimit);
-
-        uint256 _usdcHeld = IERC20(_USDC).balanceOf(address(this));
-        IERC20(_USDC).forceApprove(address(VAULT), _usdcHeld);
-        VAULT.depositFor{value: address(this).balance}(_auth, msg.sender, _signature, _usdcHeld);
-        IERC20(_USDC).forceApprove(address(VAULT), 0);
-
-        _sweep(msg.sender);
-        emit Zapped(_auth.strategyId, msg.sender, true, _ethIn, _inPoolUsed, _outsideUsed);
+    /// @inheritdoc IPoolsmithZapper
+    function zapDepositWithPermit(
+        IPoolsmithVault.DepositAuthorization calldata _auth,
+        bytes calldata _signature,
+        uint256 _amountIn,
+        Route calldata _route,
+        Permit calldata _permit
+    ) external {
+        if (_auth.inputToken != _USDC) revert PoolsmithZapper_InvalidInput();
+        _usePermit(_permit);
+        _zapDeposit(_auth, _signature, _amountIn, _route);
     }
 
     /// @inheritdoc IPoolsmithZapper
@@ -142,23 +139,16 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
         payable
         returns (uint256 _amountOut)
     {
-        bool _ethIn = _tokenIn == address(0);
-        if (_amountIn == 0 || (!_ethIn && _tokenIn != _USDC) || (_ethIn ? msg.value != _amountIn : msg.value != 0)) {
-            revert PoolsmithZapper_InvalidInput();
-        }
-        // The zapper holds nothing between calls, so what it holds of the output token before the swap is not the
-        // caller's; for an ETH output msg.value is zero, so the balance is unaffected by this call's value.
-        uint256 _outBefore = _ethIn ? IERC20(_USDC).balanceOf(address(this)) : address(this).balance;
-        if (!_ethIn) IERC20(_USDC).safeTransferFrom(msg.sender, address(this), _amountIn);
+        _amountOut = _swapExactIn(_tokenIn, _amountIn, _minOut);
+    }
 
-        (, uint256 _used) = _swapLegs(_ethIn, 0, 0, _amountIn, 0);
-
-        uint256 _outAfter = _ethIn ? IERC20(_USDC).balanceOf(address(this)) : address(this).balance;
-        _amountOut = _outAfter - _outBefore;
-        if (_amountOut < _minOut) revert PoolsmithZapper_InsufficientOutput(_amountOut, _minOut);
-
-        _sweep(msg.sender);
-        emit Swapped(msg.sender, _ethIn, _used, _amountOut);
+    /// @inheritdoc IPoolsmithZapper
+    function swapExactInWithPermit(uint256 _amountIn, uint256 _minOut, Permit calldata _permit)
+        external
+        returns (uint256 _amountOut)
+    {
+        _usePermit(_permit);
+        _amountOut = _swapExactIn(_USDC, _amountIn, _minOut);
     }
 
     /// @inheritdoc IUnlockCallback
@@ -185,6 +175,64 @@ contract PoolsmithZapper is IPoolsmithZapper, IPoolsmithZapCallback, IUnlockCall
     /*//////////////////////////////////////////////////////////////
                                INTERNALS
     //////////////////////////////////////////////////////////////*/
+
+    /// @notice Takes the caller's USDC, swaps part along the route and deposits both tokens for the caller
+    function _zapDeposit(
+        IPoolsmithVault.DepositAuthorization calldata _auth,
+        bytes calldata _signature,
+        uint256 _amountIn,
+        Route calldata _route
+    ) internal {
+        bool _ethIn = _auth.inputToken == address(0);
+        if (
+            (!_ethIn && _auth.inputToken != _USDC) || _amountIn > _auth.maxSpend
+                || _route.inPoolAmount + _route.outsideAmount > _amountIn
+                || (_ethIn ? msg.value != _amountIn : msg.value != 0)
+        ) revert PoolsmithZapper_InvalidInput();
+        if (!_ethIn) IERC20(_USDC).safeTransferFrom(msg.sender, address(this), _amountIn);
+
+        (uint256 _inPoolUsed, uint256 _outsideUsed) =
+            _swapLegs(_ethIn, _route.inPoolAmount, _route.inPoolLimit, _route.outsideAmount, _route.outsideLimit);
+
+        uint256 _usdcHeld = IERC20(_USDC).balanceOf(address(this));
+        IERC20(_USDC).forceApprove(address(VAULT), _usdcHeld);
+        VAULT.depositFor{value: address(this).balance}(_auth, msg.sender, _signature, _usdcHeld);
+        IERC20(_USDC).forceApprove(address(VAULT), 0);
+
+        _sweep(msg.sender);
+        emit Zapped(_auth.strategyId, msg.sender, true, _ethIn, _inPoolUsed, _outsideUsed);
+    }
+
+    /// @notice The swap behind swapExactIn and swapExactInWithPermit
+    function _swapExactIn(address _tokenIn, uint256 _amountIn, uint256 _minOut) internal returns (uint256 _amountOut) {
+        bool _ethIn = _tokenIn == address(0);
+        if (_amountIn == 0 || (!_ethIn && _tokenIn != _USDC) || (_ethIn ? msg.value != _amountIn : msg.value != 0)) {
+            revert PoolsmithZapper_InvalidInput();
+        }
+        // The zapper holds nothing between calls, so what it holds of the output token before the swap is not the
+        // caller's; for an ETH output msg.value is zero, so the balance is unaffected by this call's value.
+        uint256 _outBefore = _ethIn ? IERC20(_USDC).balanceOf(address(this)) : address(this).balance;
+        if (!_ethIn) IERC20(_USDC).safeTransferFrom(msg.sender, address(this), _amountIn);
+
+        (, uint256 _used) = _swapLegs(_ethIn, 0, 0, _amountIn, 0);
+
+        uint256 _outAfter = _ethIn ? IERC20(_USDC).balanceOf(address(this)) : address(this).balance;
+        _amountOut = _outAfter - _outBefore;
+        if (_amountOut < _minOut) revert PoolsmithZapper_InsufficientOutput(_amountOut, _minOut);
+
+        _sweep(msg.sender);
+        emit Swapped(msg.sender, _ethIn, _used, _amountOut);
+    }
+
+    /// @notice Runs the caller's EIP-2612 permit for this zapper. A failure is swallowed on purpose: anyone can replay
+    ///         a permit from the mempool, which would use up its nonce and make a plain call revert, so a permit that
+    ///         no longer applies is not an error here. If the allowance is truly missing, the transfer that follows
+    ///         reverts on its own
+    function _usePermit(Permit calldata _permit) internal {
+        try IERC20Permit(_USDC)
+            .permit(msg.sender, address(this), _permit.value, _permit.deadline, _permit.v, _permit.r, _permit.s) {}
+            catch {}
+    }
 
     /// @notice Runs both legs in one unlock after checking the Poolsmith leg's limit against the band
     /// @return _inPoolUsed Input actually swapped through the Poolsmith pool

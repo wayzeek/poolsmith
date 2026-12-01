@@ -14,6 +14,8 @@ import { useSlippage } from "@/lib/slippage-setting";
 import { useTx } from "@/lib/tx-provider";
 import { fmtPct } from "@/lib/format";
 import { DEPOSIT_AUTH_TYPES, authDomain, depositAuth, newNonce } from "@/lib/zap-auth";
+import { signPermit } from "@/lib/sign-permit";
+import { depositSteps, payRoute, promptsNote, stepLine } from "@/lib/signing";
 import { isQuote, quoteZap } from "@/lib/zap";
 import type { StrategyView } from "@/lib/stats";
 import { SlippageSettings, PushedNote, TokenBox, usePrimary, zapperCallAbi, type PayToken } from "./panel-parts";
@@ -63,28 +65,32 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
   }, [s, m, pools.data, mode, amountIn, hasAmount, bps]);
   const quote = result && isQuote(result) ? result : null;
 
+  // How the USDC reaches the zapper decides how many prompts the wallet shows; see lib/signing.ts.
   const needApprove = isUsdc && !!quote && (allowance.data ?? 0n) < amountIn!;
-  const needApproveStep = needApprove && batch === false;
-  const batchKnown = batch !== undefined;
-
-  const approveCall = deployment && hasAmount && isUsdc ? { address: deployment.usdc, abi: erc20Abi, functionName: "approve", args: [deployment.zapper, amountIn!] } : null;
+  const route = payRoute({ isUsdc, allowanceEnough: !needApprove, canBatch: batch });
 
   const ethText = quote ? trim(quote.eth / 1e18) : "0";
   const usdcText = quote ? num(quote.usdc / 1e6, 2) : "0";
   const money = `${ethText} ETH and ${usdcText} USDC`;
   const typed = isUsdc ? `${num(Number(formatUnits(amountIn ?? 0n, 6)), 2)} USDC` : `${trim(Number(formatEther(amountIn ?? 0n)))} ETH`;
 
-  const submitApprove = () =>
-    approveCall && run({ kind: "approve", chainId, calls: [approveCall], pending: "Approving USDC.", ok: "USDC approved. Now deposit.", fail: "Approval failed." });
-
   const submitDeposit = () => {
-    if (!deployment || !address || !quote || amountIn === null) return;
+    if (!deployment || !address || !quote || amountIn === null || !route) return;
     const { zapper, vault, usdc } = deployment;
+    const steps = depositSteps(route, typed);
     return run({
       kind: "deposit",
       chainId,
-      // The signature is asked for here, once the run starts, so a refusal reads like any refused transaction.
-      calls: async () => {
+      // Signatures are asked for here, once the run starts, so a refusal reads like any refused transaction.
+      calls: async (say) => {
+        let at = 0;
+        // A wallet that cannot batch signs a permit for exactly this amount instead of sending an approval first.
+        let permit;
+        if (route === "permit") {
+          say(stepLine(steps, at++));
+          permit = await signPermit(config, { token: usdc, owner: address, spender: zapper, value: amountIn, chainId });
+        }
+        say(stepLine(steps, at++));
         const auth = depositAuth({
           strategyId: s.id,
           zapper,
@@ -102,6 +108,8 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
           primaryType: "DepositAuthorization",
           message: auth,
         });
+        say(stepLine(steps, at));
+        if (permit) return [{ address: zapper, abi: zapperCallAbi, functionName: "zapDepositWithPermit", args: [auth, signature, amountIn, quote.route, permit] }];
         const zap = {
           address: zapper,
           abi: zapperCallAbi,
@@ -109,9 +117,10 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
           args: [auth, signature, amountIn, quote.route],
           value: isUsdc ? undefined : amountIn,
         };
-        return needApprove && approveCall ? [approveCall, zap] : [zap];
+        return route === "batch" ? [{ address: usdc, abi: erc20Abi, functionName: "approve", args: [zapper, amountIn] }, zap] : [zap];
       },
-      pending: needApprove ? "Approving USDC, swapping and depositing." : "Swapping and depositing.",
+      batchStep: stepLine(steps, steps.length - 1),
+      pending: route === "permit" ? "Swapping and depositing." : route === "batch" ? "Approving USDC, swapping and depositing." : "Swapping and depositing.",
       ok: `Deposited about ${money}.`,
       fail: "Deposit failed, likely because the price moved past your max slippage.",
     });
@@ -128,20 +137,11 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
   else if (failure === "no-mix") cta = <button className="btn primary block" disabled>Can&apos;t match this strategy&apos;s mix</button>;
   else if (!quote) cta = <button className="btn primary block" disabled>{failure ? "Deposit" : "Reading the pools…"}</button>;
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
-  else if (needApprove && !batchKnown) cta = <button className="btn primary block" disabled>Deposit</button>;
-  else if (needApproveStep) cta = <button className="btn primary block" disabled={pushed || costly} onClick={() => void submitApprove()}>Approve USDC</button>;
-  else cta = <button className="btn primary block" disabled={pushed || costly} onClick={() => void submitDeposit()}>Deposit</button>;
+  else cta = <button className="btn primary block" disabled={pushed || costly || !route} onClick={() => void submitDeposit()}>Deposit</button>;
 
-  const steps =
-    isConnected && quote && !wrongChain && batchKnown && needApprove ? (
-      batch ? (
-        <p className="note" style={{ marginBottom: "var(--s1)" }}>One confirmation: approve, then sign and deposit.</p>
-      ) : (
-        <p className="steps2">
-          <span aria-current={needApproveStep ? "step" : undefined}>1. Approve USDC</span>
-          <span aria-current={needApproveStep ? undefined : "step"}>2. Deposit</span>
-        </p>
-      )
+  const note =
+    isConnected && quote && !wrongChain && route ? (
+      <p className="note" style={{ marginBottom: "var(--s1)" }}>{promptsNote(depositSteps(route, typed))}</p>
     ) : null;
 
   // A share of the balance; in ETH, the gas reserve stays behind so the deposit can still be paid for.
@@ -197,7 +197,7 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
         </p>
       ) : null}
       <PushedNote gap={pushed ? m?.poolGap : null} />
-      {steps}
+      {note}
       {cta}
     </>
   );

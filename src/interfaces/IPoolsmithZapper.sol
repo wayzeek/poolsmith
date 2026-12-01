@@ -28,6 +28,21 @@ interface IPoolsmithZapper {
         uint160 outsideLimit;
     }
 
+    /// @notice A signed EIP-2612 permit from the caller for USDC, spender this zapper, so a wallet that cannot batch an
+    ///         approval with the call still needs only one transaction
+    /// @param value Allowance to grant
+    /// @param deadline Last second the permit is valid
+    /// @param v Signature recovery id
+    /// @param r Signature r
+    /// @param s Signature s
+    struct Permit {
+        uint256 value;
+        uint256 deadline;
+        uint8 v;
+        bytes32 r;
+        bytes32 s;
+    }
+
     /*//////////////////////////////////////////////////////////////
                                 EVENTS
     //////////////////////////////////////////////////////////////*/
@@ -101,6 +116,22 @@ interface IPoolsmithZapper {
         Route calldata _route
     ) external payable;
 
+    /// @notice As zapDeposit with USDC, but first applies the caller's permit instead of needing a prior approval. A
+    ///         permit that fails (already used by someone replaying it, say) is ignored: the call then succeeds if the
+    ///         allowance is there anyway and reverts at the transfer if not
+    /// @param _auth Deposit authorisation signed by the caller, naming this zapper; its input token must be USDC
+    /// @param _signature The caller's signature
+    /// @param _amountIn USDC to spend
+    /// @param _route Swap split
+    /// @param _permit The caller's permit for this zapper
+    function zapDepositWithPermit(
+        IPoolsmithVault.DepositAuthorization calldata _auth,
+        bytes calldata _signature,
+        uint256 _amountIn,
+        Route calldata _route,
+        Permit calldata _permit
+    ) external;
+
     /// @notice Withdraws the caller's shares into one token, per `_auth`, which the caller signed
     /// @param _auth Withdraw authorisation signed by the caller, naming this zapper
     /// @param _signature The caller's signature
@@ -123,5 +154,15 @@ interface IPoolsmithZapper {
     function swapExactIn(address _tokenIn, uint256 _amountIn, uint256 _minOut)
         external
         payable
+        returns (uint256 _amountOut);
+
+    /// @notice As swapExactIn selling USDC, but first applies the caller's permit instead of needing a prior approval.
+    ///         A permit that fails is ignored, as in zapDepositWithPermit
+    /// @param _amountIn USDC to swap
+    /// @param _minOut Least ETH to accept, else the call reverts
+    /// @param _permit The caller's permit for this zapper
+    /// @return _amountOut ETH sent to the caller
+    function swapExactInWithPermit(uint256 _amountIn, uint256 _minOut, Permit calldata _permit)
+        external
         returns (uint256 _amountOut);
 }

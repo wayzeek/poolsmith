@@ -1687,17 +1687,6 @@ export const vaultAbi = [
     "type": "error",
     "name": "ReentrancyGuardReentrantCall",
     "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "SafeERC20FailedOperation",
-    "inputs": [
-      {
-        "name": "token",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
   }
 ] as const;
 
@@ -3207,6 +3196,62 @@ export const zapperAbi = [
   },
   {
     "type": "function",
+    "name": "swapExactInWithPermit",
+    "inputs": [
+      {
+        "name": "_amountIn",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_minOut",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_permit",
+        "type": "tuple",
+        "internalType": "struct IPoolsmithZapper.Permit",
+        "components": [
+          {
+            "name": "value",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "deadline",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "v",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "r",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "s",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "_amountOut",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "unlockCallback",
     "inputs": [
       {
@@ -3315,6 +3360,130 @@ export const zapperAbi = [
     ],
     "outputs": [],
     "stateMutability": "payable"
+  },
+  {
+    "type": "function",
+    "name": "zapDepositWithPermit",
+    "inputs": [
+      {
+        "name": "_auth",
+        "type": "tuple",
+        "internalType": "struct IPoolsmithVault.DepositAuthorization",
+        "components": [
+          {
+            "name": "strategyId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "zapper",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "inputToken",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "maxSpend",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minAmount0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minAmount1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "nonce",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "deadline",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      },
+      {
+        "name": "_signature",
+        "type": "bytes",
+        "internalType": "bytes"
+      },
+      {
+        "name": "_amountIn",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "_route",
+        "type": "tuple",
+        "internalType": "struct IPoolsmithZapper.Route",
+        "components": [
+          {
+            "name": "inPoolAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "inPoolLimit",
+            "type": "uint160",
+            "internalType": "uint160"
+          },
+          {
+            "name": "outsideAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "outsideLimit",
+            "type": "uint160",
+            "internalType": "uint160"
+          }
+        ]
+      },
+      {
+        "name": "_permit",
+        "type": "tuple",
+        "internalType": "struct IPoolsmithZapper.Permit",
+        "components": [
+          {
+            "name": "value",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "deadline",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "v",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "r",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "s",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
