@@ -15,7 +15,7 @@ import { useTx } from "@/lib/tx-provider";
 import { fmtPct } from "@/lib/format";
 import { DEPOSIT_AUTH_TYPES, authDomain, depositAuth, newNonce } from "@/lib/zap-auth";
 import { signPermit } from "@/lib/sign-permit";
-import { depositSteps, payRoute, promptsNote, stepLine } from "@/lib/signing";
+import { depositSteps, payRoute, stepLine } from "@/lib/signing";
 import { isQuote, quoteZap } from "@/lib/zap";
 import type { StrategyView } from "@/lib/stats";
 import { SlippageSettings, PushedNote, TokenBox, usePrimary, zapperCallAbi, type PayToken } from "./panel-parts";
@@ -139,11 +139,6 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
   else if (busy) cta = <button className="btn primary block" disabled>Confirming…</button>;
   else cta = <button className="btn primary block" disabled={pushed || costly || !route} onClick={() => void submitDeposit()}>Deposit</button>;
 
-  const note =
-    isConnected && quote && !wrongChain && route ? (
-      <p className="note" style={{ marginBottom: "var(--s1)" }}>{promptsNote(depositSteps(route, typed))}</p>
-    ) : null;
-
   // A share of the balance; in ETH, the gas reserve stays behind so the deposit can still be paid for.
   const pctAmount = (pct: number) => {
     if (balance === undefined) return;
@@ -197,7 +192,6 @@ export function SingleDeposit({ view, tabs }: { view: StrategyView; tabs: React.
         </p>
       ) : null}
       <PushedNote gap={pushed ? m?.poolGap : null} />
-      {note}
       {cta}
     </>
   );

@@ -27,17 +27,6 @@ export function stepLine(steps: Step[], index: number): string {
   return `Step ${index + 1} of ${steps.length}: ${s.text}${s.free ? " (free)" : ""}`;
 }
 
-/** The line under the button, e.g. "Expect 3 wallet prompts: 2 free signatures and 1 confirmation." */
-export function promptsNote(steps: Step[]): string {
-  const sigs = steps.filter((s) => s.free).length;
-  const txs = steps.length - sigs;
-  const parts = [
-    sigs ? (sigs === 1 ? "1 free signature" : `${sigs} free signatures`) : null,
-    txs ? (txs === 1 ? "1 confirmation" : `${txs} confirmations`) : null,
-  ].filter(Boolean);
-  return `Expect ${steps.length === 1 ? "1 wallet prompt" : `${steps.length} wallet prompts`}: ${parts.join(" and ")}.`;
-}
-
 /** A deposit: the authorisation is always signed; USDC may also need a permit or a batched approval. */
 export function depositSteps(route: PayRoute, spend: string): Step[] {
   if (route === "permit") {

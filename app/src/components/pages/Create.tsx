@@ -29,7 +29,7 @@ import { bandLabel } from "@/lib/range";
 import { STEPS, floorToStep, frequencyToStep, setBandTicks, setFloorStep, setFrequencyStep } from "@/lib/plain-controls";
 import { useTx, type Plan, type TxResult } from "@/lib/tx-provider";
 import { signPermit } from "@/lib/sign-permit";
-import { forgeSteps, payRoute, promptsNote, stepLine, swapSteps, type Step } from "@/lib/signing";
+import { forgeSteps, payRoute, stepLine, swapSteps, type Step } from "@/lib/signing";
 import { splitSeed } from "@/lib/forge-seed";
 import { useSlippage } from "@/lib/slippage-setting";
 import { SlippageSettings, TokenBox, type PayToken } from "./panel-parts";
@@ -487,7 +487,6 @@ function Inner() {
                   </li>
                 </ul>
                 <p style={{ margin: "var(--s2) 0 var(--s1)" }}>Can&apos;t be changed after forging.</p>
-                {isConnected && !wrongChain && !stale && !reason && planReady ? <p className="note" style={{ marginBottom: "var(--s1)" }}>{promptsNote(plannedSteps!)}</p> : null}
                 {waiting && isConnected && !wrongChain && !stale ? (
                   <p className="msg" role="status" style={{ marginBottom: "var(--s1)" }}>
                     Forging waits until Poolsmith&apos;s pool catches up with the market price from Chainlink. On testnet nobody else trades this pool, so it moves once Poolsmith&apos;s keeper or anyone else trades it back in line.
