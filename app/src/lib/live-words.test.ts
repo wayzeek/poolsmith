@@ -4,11 +4,11 @@ import { comparedText, daysText, ledgerSentence, liveForText, rankedText, shownL
 import type { Ledger } from "./record.ts";
 
 test("liveForText counts whole days, so the figure can be checked against the launch date", () => {
-  assert.equal(liveForText(3600), "Live for less than a day");
+  assert.equal(liveForText(3600), "Live for <1 day");
   assert.equal(liveForText(86400), "Live for 1 day");
   assert.equal(liveForText(9.5 * 86400), "Live for 9 days");
   // A table's "Live for" column carries the same count without repeating its header.
-  assert.equal(daysText(3600), "less than a day");
+  assert.equal(daysText(3600), "<1 day");
   assert.equal(daysText(86400), "1 day");
   assert.equal(daysText(9.5 * 86400), "9 days");
 });

@@ -9,6 +9,7 @@ import { RankRows } from "../RankRows";
 import { Emblem } from "../Badges";
 import { smithBadges } from "@/lib/badges";
 import { Spark } from "../DotChart";
+import { Tip } from "../Tip";
 import { CreatorCell, StrategyName, Loading, LoadError, M, StateBlock, VsHolding } from "../ui";
 import { usd } from "@/lib/copy";
 import { shortAddress } from "@/lib/format";
@@ -65,14 +66,14 @@ export function Leaderboard() {
                   <td className="cname"><div className="cellflex" style={{ gap: "var(--s1)" }}><RowPiece view={v} slot={slot} /><div><StrategyName view={v} link copyLine badges /></div></div></td>
                   <td><CreatorCell address={v.smith} /></td>
                   <td>
-                    {rank !== null ? <M>{`#${rank}`}</M> : <span className="muted">{unrankedText(v, record, now)}</span>}
+                    {rank !== null ? <M>{`#${rank}`}</M> : <Tip focusable label="Not ranked" text={unrankedText(v, record, now)}><span className="muted"><M>–</M></span></Tip>}
                   </td>
                   <td>{record?.series ? <Spark strat={record.series.strat} hold={record.series.hold} putIn={record.series.putIn} domain={domain} name="since launch" /> : null}</td>
                   <td className="r ckey"><VsHolding record={record} pct={v.recordPct} /></td>
                   <td className="r"><M>{daysText(Math.max(0, now - v.launchedAt))}</M></td>
                   <td className="r"><M>{usd(v.tvl)}</M></td>
                   <td className="r"><M>{`${v.strategy.config.royaltyE6 / 10_000}%`}</M></td>
-                  <td className="mfacts">{`${rank !== null ? `#${rank}` : unrankedText(v, record, now)} · ${daysText(Math.max(0, now - v.launchedAt))} live · ${usd(v.tvl)} deposited`}</td>
+                  <td className="mfacts">{`${rank !== null ? `#${rank} · ` : ""}${daysText(Math.max(0, now - v.launchedAt))} live · ${usd(v.tvl)} deposited`}</td>
                 </tr>
               );
             })}
@@ -124,7 +125,7 @@ export function Leaderboard() {
 
 /**
  * Why an unranked strategy has no rank: when it will be ranked, or, once it is old enough and has moved its band, that
- * it has no record to rank by yet. The rank column always says something, so a row never reads as ranked last.
+ * it has no record to rank by yet. The rank cell shows a dash and gives this on hover, so the column stays figures only.
  */
 function unrankedText(v: StrategyView, record: StrategyRecord | undefined, now: number): string {
   const when = rankedText(rankedFrom(v, now));

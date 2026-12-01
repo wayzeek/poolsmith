@@ -9,10 +9,10 @@ export const NO_PRICE = "Prices are not available right now, so figures cannot b
 /** When a strategy's ranking starts: on a date, after its first band move, or not yet known. */
 export type RankedFrom = { date: number } | { afterMove: true } | null;
 
-/** Age in whole days only, so the figure counts what a reader can check against the launch date. */
+/** Age in whole days only, so the figure counts what a reader can check against the launch date; under a day reads "<1 day" like the other figures. */
 export function daysText(seconds: number): string {
   const days = Math.floor(seconds / 86400);
-  if (days < 1) return "less than a day";
+  if (days < 1) return "<1 day";
   return days === 1 ? "1 day" : `${days} days`;
 }
 
