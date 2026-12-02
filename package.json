@@ -6,5 +6,6 @@
     "abi": "forge build && node scripts/export-abi.mjs",
     "service": "pnpm --filter @poolsmith/keeper start",
     "app": "pnpm --filter @poolsmith/app dev"
-  }
+  },
+  "license": "BUSL-1.1"
 }
